@@ -32,6 +32,9 @@ include_directories(
 add_executable(tracing_unbounded
 	unbounded/main.cpp
 	unbounded/render/shader.cpp
+	unbounded/render/mesh_buffer.cpp
+	unbounded/render/texture_library.cpp
+	unbounded/character/gltf_implementation.cpp
 )
 
 target_link_libraries(tracing_unbounded
@@ -57,6 +60,9 @@ enable_testing()
 add_executable(unbounded_tests
 	unbounded/tests/unit_tests.cpp
 	unbounded/render/shader.cpp
+	unbounded/render/mesh_buffer.cpp
+	unbounded/render/texture_library.cpp
+	unbounded/character/gltf_implementation.cpp
 )
 target_link_libraries(unbounded_tests
 	${OPENGL_LIBRARY}
