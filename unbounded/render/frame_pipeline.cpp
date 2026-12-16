@@ -124,6 +124,28 @@ void FramePipeline::initialise(int new_internal_width, int new_internal_height)
 
 void FramePipeline::create_targets()
 {
+	// Shadow map with hardware depth compare for sampler2DShadow
+	glGenTextures(1, &shadow_depth_texture);
+	glBindTexture(GL_TEXTURE_2D, shadow_depth_texture);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadow_map_size, shadow_map_size, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+	shadow_framebuffer = create_framebuffer({}, shadow_depth_texture);
+	glGenTextures(1, &far_shadow_depth_texture);
+	glBindTexture(GL_TEXTURE_2D, far_shadow_depth_texture);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadow_map_size, shadow_map_size, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+	far_shadow_framebuffer = create_framebuffer({}, far_shadow_depth_texture);
+
 	// Scene targets at low internal resolution, RGBA16F because RGB16F is not always renderable in 3.3
 	direct_light_texture = create_colour_texture(internal_width, internal_height, GL_RGBA16F, GL_RGBA, GL_NEAREST);
 	ambient_light_texture = create_colour_texture(internal_width, internal_height, GL_RGBA16F, GL_RGBA, GL_NEAREST);
@@ -169,6 +191,7 @@ FramePipeline::SceneProgram FramePipeline::load_scene_program(const char *vertex
 void FramePipeline::load_programs()
 {
 	static_scene_program = load_scene_program("scene_static.vert", "scene.frag");
+	static_shadow_program = load_scene_program("shadow_static.vert", "shadow.frag");
 	sky_program = load_program("fullscreen.vert", "sky.frag");
 	final_output_program = load_program("fullscreen.vert", "final_output.frag");
 }
@@ -178,6 +201,22 @@ void FramePipeline::draw_fullscreen()
 	glBindVertexArray(empty_vertex_array);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 	glBindVertexArray(0);
+}
+
+glm::mat4 FramePipeline::compute_light_view_projection(const FrameInputs &frame_inputs, float half_extent) const
+{
+	glm::vec3 light_direction = frame_inputs.world->key_light_direction;
+	glm::vec3 up_vector = std::fabs(light_direction.y) > 0.95f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+	glm::vec3 focus_point = frame_inputs.shadow_focus;
+	glm::mat4 light_view = glm::lookAt(focus_point + light_direction * 80.0f, focus_point, up_vector);
+	// Snap focus to whole shadow texels so edges do not crawl as player walks
+	float texel_world_size = 2.0f * half_extent / shadow_map_size;
+	glm::vec4 focus_in_light = light_view * glm::vec4(focus_point, 1.0f);
+	glm::vec2 snapped_focus = glm::floor(glm::vec2(focus_in_light) / texel_world_size) * texel_world_size;
+	glm::vec2 snap_correction = snapped_focus - glm::vec2(focus_in_light);
+	glm::mat4 light_projection = glm::ortho(-half_extent + snap_correction.x, half_extent + snap_correction.x,
+		-half_extent + snap_correction.y, half_extent + snap_correction.y, 1.0f, 180.0f);
+	return light_projection * light_view;
 }
 
 void FramePipeline::draw_world_geometry(const FrameInputs &frame_inputs, const SceneProgram &scene_program, bool is_shadow_pass)
@@ -224,6 +263,20 @@ int FramePipeline::incomplete_framebuffers()
 	return incomplete_framebuffer_count;
 }
 
+void FramePipeline::render_shadow_cascade(const FrameInputs &frame_inputs, GLuint target_framebuffer, const glm::mat4 &cascade_view_projection, const glm::vec3 &raster_wind, bool include_character)
+{
+	glBindFramebuffer(GL_FRAMEBUFFER, target_framebuffer);
+	glViewport(0, 0, shadow_map_size, shadow_map_size);
+	glEnable(GL_DEPTH_TEST);
+	glDepthMask(GL_TRUE);
+	glClear(GL_DEPTH_BUFFER_BIT);
+	glUseProgram(static_shadow_program.program_id);
+	glUniformMatrix4fv(uniform_location(static_shadow_program.program_id, "light_view_projection"), 1, GL_FALSE, glm::value_ptr(cascade_view_projection));
+	glUniform1f(static_shadow_program.time_seconds, frame_inputs.time_seconds);
+	glUniform3fv(static_shadow_program.wind_direction, 1, glm::value_ptr(raster_wind));
+	draw_world_geometry(frame_inputs, static_shadow_program, true);
+}
+
 void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, int window_height)
 {
 	const WorldDefinition &world = *frame_inputs.world;
@@ -231,13 +284,24 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	glm::vec3 raster_wind = world.wind_direction;
 	bool traced_image_shown = false;
 	glm::mat4 view_projection = frame_inputs.projection_matrix * frame_inputs.view_matrix;
+	// Two cascades outdoors: sharp near one round player, wide far one so shadows reach on to fog
+	float near_half_extent = world.is_infinite ? 20.0f : 9.0f;
+	float far_half_extent = world.is_infinite ? 90.0f : 9.0f;
+	glm::mat4 light_view_projection = compute_light_view_projection(frame_inputs, near_half_extent);
+	glm::mat4 far_light_view_projection = compute_light_view_projection(frame_inputs, far_half_extent);
+	bool far_cascade_enabled = world.is_infinite;
 	glDisable(GL_CULL_FACE);
+
+	// Pass 1: shadow maps from key light
+	render_shadow_cascade(frame_inputs, shadow_framebuffer, light_view_projection, raster_wind, true);
+	if (far_cascade_enabled) {
+		// Character is too small to matter in wide cascade, near one always covers her
+		render_shadow_cascade(frame_inputs, far_shadow_framebuffer, far_light_view_projection, raster_wind, false);
+	}
 
 	// Pass 2: scene into three targets at internal resolution
 	glBindFramebuffer(GL_FRAMEBUFFER, scene_framebuffer);
 	glViewport(0, 0, internal_width, internal_height);
-	// Depth writes back on, or clear below leaves last frame in depth buffer
-	glDepthMask(GL_TRUE);
 	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -255,13 +319,23 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		glUseProgram(scene_program->program_id);
 		glUniformMatrix4fv(scene_program->view_projection, 1, GL_FALSE, glm::value_ptr(view_projection));
 		glUniformMatrix4fv(scene_program->view_matrix, 1, GL_FALSE, glm::value_ptr(frame_inputs.view_matrix));
+		glUniformMatrix4fv(scene_program->light_view_projection, 1, GL_FALSE, glm::value_ptr(light_view_projection));
+		glUniformMatrix4fv(scene_program->far_light_view_projection, 1, GL_FALSE, glm::value_ptr(far_light_view_projection));
+		set_uniform(scene_program->program_id, "far_cascade_enabled", far_cascade_enabled ? 1.0f : 0.0f);
 		glUniform1f(scene_program->time_seconds, frame_inputs.time_seconds);
 		glUniform3fv(scene_program->wind_direction, 1, glm::value_ptr(raster_wind));
 		glUniform3fv(scene_program->key_light_direction, 1, glm::value_ptr(world.key_light_direction));
 		glUniform3fv(scene_program->key_light_colour, 1, glm::value_ptr(world.key_light_colour));
 		glUniform3fv(scene_program->ambient_sky_colour, 1, glm::value_ptr(world.ambient_sky_colour));
 		glUniform3fv(scene_program->ambient_ground_colour, 1, glm::value_ptr(world.ambient_ground_colour));
+		glUniform1f(scene_program->shadow_texel_size, 1.0f / shadow_map_size);
 		glUniform1i(scene_program->albedo_texture, 0);
+		glUniform1i(scene_program->shadow_map, 1);
+		glActiveTexture(GL_TEXTURE1);
+		glBindTexture(GL_TEXTURE_2D, shadow_depth_texture);
+		glUniform1i(scene_program->far_shadow_map, 2);
+		glActiveTexture(GL_TEXTURE2);
+		glBindTexture(GL_TEXTURE_2D, far_shadow_depth_texture);
 		glActiveTexture(GL_TEXTURE0);
 		draw_world_geometry(frame_inputs, *scene_program, false);
 	}
@@ -286,6 +360,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	set_uniform(final_output_program, "exposure", world.exposure);
 	draw_fullscreen();
 	glActiveTexture(GL_TEXTURE0);
+	last_light_view_projection = light_view_projection;
 }
 
 void FramePipeline::release()

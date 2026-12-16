@@ -228,6 +228,7 @@ int main(int argument_count, char **argument_values)
 		frame_inputs.view_matrix = view_matrix;
 		frame_inputs.projection_matrix = projection_matrix;
 		frame_inputs.camera_position = camera_position;
+		frame_inputs.shadow_focus = glm::vec3(0.0f, 0.0f, -3.0f);
 		frame_inputs.time_seconds = application.elapsed_seconds;
 
 		int framebuffer_width = 0, framebuffer_height = 0;

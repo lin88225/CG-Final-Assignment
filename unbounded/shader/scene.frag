@@ -11,6 +11,11 @@ layout(location = 1) out vec3 ambient_light_output;
 layout(location = 2) out vec4 view_normal_output;
 
 uniform sampler2D albedo_texture;
+uniform sampler2DShadow shadow_map;
+uniform sampler2DShadow far_shadow_map;
+uniform mat4 far_light_view_projection;
+uniform float far_cascade_enabled;
+uniform mat4 light_view_projection;
 uniform mat4 view_matrix;
 uniform vec3 key_light_direction;
 uniform vec3 key_light_colour;
@@ -19,6 +24,42 @@ uniform vec3 ambient_ground_colour;
 uniform float emissive_strength;
 uniform float shadow_texel_size;
 uniform float time_seconds;
+
+// One cascade: lit fraction from 3 by 3 PCF, and how far inside map point lies (0 at edge, 1 well inside)
+float sample_cascade(sampler2DShadow cascade_map, mat4 cascade_view_projection, vec3 offset_position, float texel_size, out float inside_amount)
+{
+	vec4 light_clip = cascade_view_projection * vec4(offset_position, 1.0);
+	vec3 shadow_coordinate = light_clip.xyz / light_clip.w * 0.5 + 0.5;
+	vec2 edge_distance = min(shadow_coordinate.xy, 1.0 - shadow_coordinate.xy);
+	inside_amount = clamp(min(edge_distance.x, edge_distance.y) / 0.08, 0.0, 1.0);
+	if (inside_amount <= 0.0 || shadow_coordinate.z > 1.0) {
+		inside_amount = 0.0;
+		return 1.0;
+	}
+	shadow_coordinate.z -= 0.0015;
+	float lit_sum = 0.0;
+	for (int offset_y = -1; offset_y <= 1; ++offset_y) {
+		for (int offset_x = -1; offset_x <= 1; ++offset_x) {
+			lit_sum += texture(cascade_map, shadow_coordinate + vec3(offset_x, offset_y, 0.0) * texel_size);
+		}
+	}
+	return lit_sum / 9.0;
+}
+
+float sample_shadow(vec3 surface_normal, float light_facing)
+{
+	// Normal offset plus slope bias stops acne on grazing faces
+	vec3 offset_position = world_position + surface_normal * 0.04 * (1.0 - light_facing + 0.2);
+	float near_inside, far_inside;
+	float near_lit = sample_cascade(shadow_map, light_view_projection, offset_position, shadow_texel_size, near_inside);
+	if (far_cascade_enabled < 0.5 || near_inside >= 1.0) return near_lit;
+	// Wider cascade needs a bigger offset, its texels are four and a half times larger
+	vec3 far_offset_position = world_position + surface_normal * 0.18 * (1.0 - light_facing + 0.2);
+	float far_lit = sample_cascade(far_shadow_map, far_light_view_projection, far_offset_position, shadow_texel_size, far_inside);
+	// Far cascade fades to lit at its own edge, so shadows never stop on a hard line
+	far_lit = mix(1.0, far_lit, far_inside);
+	return mix(far_lit, near_lit, near_inside);
+}
 
 void main()
 {
@@ -29,7 +70,7 @@ void main()
 		surface_normal = -surface_normal;
 	}
 	float light_facing = max(dot(surface_normal, key_light_direction), 0.0);
-	float shadow_amount = 1.0;
+	float shadow_amount = light_facing > 0.0 ? sample_shadow(surface_normal, light_facing) : 0.0;
 
 	direct_light_output = albedo * key_light_colour * light_facing * shadow_amount + albedo * emissive_strength;
 	// Hemisphere ambient, sky from above and bounce from ground below
