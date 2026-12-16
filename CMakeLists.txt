@@ -52,6 +52,19 @@ else()
 	target_compile_options(tracing_unbounded PRIVATE $<$<CONFIG:Release>:-O3 -ffast-math -fno-finite-math-only>)
 endif()
 
+# Unit tests: no window needed, run with ctest or ./unbounded_tests
+enable_testing()
+add_executable(unbounded_tests
+	unbounded/tests/unit_tests.cpp
+	unbounded/render/shader.cpp
+)
+target_link_libraries(unbounded_tests
+	${OPENGL_LIBRARY}
+	glad
+	Threads::Threads
+)
+add_test(NAME unbounded_tests COMMAND unbounded_tests)
+
 # macOS: OpenGL is marked deprecated there but 3.3 core still works
 if(APPLE)
 	target_compile_definitions(tracing_unbounded PRIVATE GL_SILENCE_DEPRECATION)
