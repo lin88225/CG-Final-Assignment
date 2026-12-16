@@ -34,6 +34,7 @@ add_executable(tracing_unbounded
 	unbounded/render/shader.cpp
 	unbounded/render/mesh_buffer.cpp
 	unbounded/render/texture_library.cpp
+	unbounded/render/frame_pipeline.cpp
 	unbounded/character/gltf_implementation.cpp
 )
 
@@ -70,6 +71,9 @@ target_link_libraries(unbounded_tests
 	Threads::Threads
 )
 add_test(NAME unbounded_tests COMMAND unbounded_tests)
+# Opens a window and draws every world, so it needs a display (any desktop, or xvfb-run on a headless Linux box)
+add_test(NAME render_self_test COMMAND tracing_unbounded selftest WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+set_tests_properties(render_self_test PROPERTIES TIMEOUT 600)
 
 # macOS: OpenGL is marked deprecated there but 3.3 core still works
 if(APPLE)

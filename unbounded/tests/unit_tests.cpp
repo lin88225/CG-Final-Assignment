@@ -2,6 +2,7 @@
 // Run with "ctest" in build folder, or "./unbounded_tests" directly. Exit code is number of failed checks
 
 #include <core/hash_noise.h>
+#include <world/world_definitions.h>
 #include <core/resource_paths.h>
 
 #include <chrono>

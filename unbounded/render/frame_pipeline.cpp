@@ -1,0 +1,306 @@
+#include "frame_pipeline.h"
+
+#include <core/hash_noise.h>
+#include <core/resource_paths.h>
+#include <render/shader.h>
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <map>
+#include <string>
+#include <iostream>
+#include <sstream>
+
+namespace {
+int incomplete_framebuffer_count = 0;
+
+// Locations looked up once per program and name, then kept, so per frame uniform calls skip a string search in driver
+GLint uniform_location(GLuint program_id, const char *uniform_name)
+{
+	static std::map<std::pair<GLuint, std::string>, GLint> cached_locations;
+	auto cache_key = std::make_pair(program_id, std::string(uniform_name));
+	auto found_entry = cached_locations.find(cache_key);
+	if (found_entry != cached_locations.end()) return found_entry->second;
+	GLint location = glGetUniformLocation(program_id, uniform_name);
+	cached_locations.emplace(cache_key, location);
+	return location;
+}
+
+// Overloads keep uniform calls short for programs used once per frame
+void set_uniform(GLuint program_id, const char *uniform_name, float value) { glUniform1f(uniform_location(program_id, uniform_name), value); }
+void set_uniform(GLuint program_id, const char *uniform_name, int value) { glUniform1i(uniform_location(program_id, uniform_name), value); }
+void set_uniform(GLuint program_id, const char *uniform_name, const glm::vec2 &value) { glUniform2fv(uniform_location(program_id, uniform_name), 1, glm::value_ptr(value)); }
+void set_uniform(GLuint program_id, const char *uniform_name, const glm::vec3 &value) { glUniform3fv(uniform_location(program_id, uniform_name), 1, glm::value_ptr(value)); }
+void set_uniform(GLuint program_id, const char *uniform_name, const glm::mat4 &value) { glUniformMatrix4fv(uniform_location(program_id, uniform_name), 1, GL_FALSE, glm::value_ptr(value)); }
+
+// Uniforms read by sky_common.glsl, set on every program that includes it
+void set_sky_uniforms(GLuint program_id, const WorldDefinition &world, float time_seconds)
+{
+	set_uniform(program_id, "sky_zenith_colour", world.sky_zenith_colour);
+	set_uniform(program_id, "sky_horizon_colour", world.sky_horizon_colour);
+	set_uniform(program_id, "celestial_direction", world.celestial_direction);
+	set_uniform(program_id, "celestial_colour", world.celestial_colour);
+	set_uniform(program_id, "celestial_angular_radius", world.celestial_angular_radius);
+}
+
+void bind_texture_unit(GLuint program_id, const char *sampler_name, int texture_unit, GLuint texture_id)
+{
+	glActiveTexture(GL_TEXTURE0 + texture_unit);
+	glBindTexture(GL_TEXTURE_2D, texture_id);
+	set_uniform(program_id, sampler_name, texture_unit);
+}
+
+GLuint create_colour_texture(int texture_width, int texture_height, GLint internal_format, GLenum pixel_format, GLenum filter_mode)
+{
+	GLuint texture_id = 0;
+	glGenTextures(1, &texture_id);
+	glBindTexture(GL_TEXTURE_2D, texture_id);
+	glTexImage2D(GL_TEXTURE_2D, 0, internal_format, texture_width, texture_height, 0, pixel_format, GL_FLOAT, nullptr);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter_mode);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter_mode);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	return texture_id;
+}
+
+GLuint create_framebuffer(const std::vector<GLuint> &colour_textures, GLuint depth_texture)
+{
+	GLuint framebuffer_id = 0;
+	glGenFramebuffers(1, &framebuffer_id);
+	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_id);
+	std::vector<GLenum> draw_buffers;
+	for (size_t attachment_index = 0; attachment_index < colour_textures.size(); ++attachment_index) {
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(attachment_index), GL_TEXTURE_2D, colour_textures[attachment_index], 0);
+		draw_buffers.push_back(GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(attachment_index));
+	}
+	if (depth_texture) {
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth_texture, 0);
+	}
+	if (draw_buffers.empty()) {
+		glDrawBuffer(GL_NONE);
+		glReadBuffer(GL_NONE);
+	} else {
+		glDrawBuffers(static_cast<GLsizei>(draw_buffers.size()), draw_buffers.data());
+	}
+	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+		std::cerr << "Framebuffer incomplete" << std::endl;
+		incomplete_framebuffer_count++;
+	}
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	return framebuffer_id;
+}
+
+// Whole shader file as one string
+std::string read_shader_with_includes(const std::string &file_name)
+{
+	std::ifstream shader_stream(resolve_resource_path("shader/" + file_name));
+	std::stringstream shader_source;
+	shader_source << shader_stream.rdbuf();
+	return shader_source.str();
+}
+
+GLuint load_program(const char *vertex_file, const char *fragment_file)
+{
+	GLuint program_id = LoadShadersFromString(read_shader_with_includes(vertex_file), read_shader_with_includes(fragment_file));
+	if (program_id == 0) {
+		std::cerr << "Failed to load shaders " << vertex_file << " " << fragment_file << std::endl;
+	}
+	return program_id;
+}
+}
+
+void FramePipeline::initialise(int new_internal_width, int new_internal_height)
+{
+	internal_width = new_internal_width;
+	internal_height = new_internal_height;
+	glGenVertexArrays(1, &empty_vertex_array);
+	create_targets();
+	load_programs();
+}
+
+void FramePipeline::create_targets()
+{
+	// Scene targets at low internal resolution, RGBA16F because RGB16F is not always renderable in 3.3
+	direct_light_texture = create_colour_texture(internal_width, internal_height, GL_RGBA16F, GL_RGBA, GL_NEAREST);
+	ambient_light_texture = create_colour_texture(internal_width, internal_height, GL_RGBA16F, GL_RGBA, GL_NEAREST);
+	view_normal_texture = create_colour_texture(internal_width, internal_height, GL_RGBA16F, GL_RGBA, GL_NEAREST);
+	glGenTextures(1, &scene_depth_texture);
+	glBindTexture(GL_TEXTURE_2D, scene_depth_texture);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, internal_width, internal_height, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	scene_framebuffer = create_framebuffer({ direct_light_texture, ambient_light_texture, view_normal_texture }, scene_depth_texture);
+}
+
+FramePipeline::SceneProgram FramePipeline::load_scene_program(const char *vertex_file, const char *fragment_file)
+{
+	SceneProgram scene_program;
+	scene_program.program_id = load_program(vertex_file, fragment_file);
+	GLuint program_id = scene_program.program_id;
+	scene_program.view_projection = glGetUniformLocation(program_id, "view_projection");
+	scene_program.view_matrix = glGetUniformLocation(program_id, "view_matrix");
+	scene_program.light_view_projection = glGetUniformLocation(program_id, "light_view_projection");
+	scene_program.time_seconds = glGetUniformLocation(program_id, "time_seconds");
+	scene_program.wind_direction = glGetUniformLocation(program_id, "wind_direction");
+	scene_program.snap_resolution = glGetUniformLocation(program_id, "snap_resolution");
+	scene_program.vertex_snap_enabled = glGetUniformLocation(program_id, "vertex_snap_enabled");
+	scene_program.key_light_direction = glGetUniformLocation(program_id, "key_light_direction");
+	scene_program.key_light_colour = glGetUniformLocation(program_id, "key_light_colour");
+	scene_program.ambient_sky_colour = glGetUniformLocation(program_id, "ambient_sky_colour");
+	scene_program.ambient_ground_colour = glGetUniformLocation(program_id, "ambient_ground_colour");
+	scene_program.emissive_strength = glGetUniformLocation(program_id, "emissive_strength");
+	scene_program.shadow_texel_size = glGetUniformLocation(program_id, "shadow_texel_size");
+	scene_program.albedo_texture = glGetUniformLocation(program_id, "albedo_texture");
+	scene_program.shadow_map = glGetUniformLocation(program_id, "shadow_map");
+	scene_program.far_shadow_map = glGetUniformLocation(program_id, "far_shadow_map");
+	scene_program.far_light_view_projection = glGetUniformLocation(program_id, "far_light_view_projection");
+	scene_program.joint_matrices = glGetUniformLocation(program_id, "joint_matrices");
+	scene_program.model_matrix = glGetUniformLocation(program_id, "model_matrix");
+	scene_program.base_colour = glGetUniformLocation(program_id, "base_colour");
+	return scene_program;
+}
+
+void FramePipeline::load_programs()
+{
+	static_scene_program = load_scene_program("scene_static.vert", "scene.frag");
+	sky_program = load_program("fullscreen.vert", "sky.frag");
+	final_output_program = load_program("fullscreen.vert", "final_output.frag");
+}
+
+void FramePipeline::draw_fullscreen()
+{
+	glBindVertexArray(empty_vertex_array);
+	glDrawArrays(GL_TRIANGLES, 0, 3);
+	glBindVertexArray(0);
+}
+
+void FramePipeline::draw_world_geometry(const FrameInputs &frame_inputs, const SceneProgram &scene_program, bool is_shadow_pass)
+{
+	// Stand in scene until worlds arrive: flat ground and one box
+	static GpuMesh ground_mesh, box_mesh;
+	static bool meshes_built = false;
+	if (!meshes_built) {
+		meshes_built = true;
+		auto add_quad = [](MeshData &mesh, glm::vec3 corner_a, glm::vec3 corner_b, glm::vec3 corner_c, glm::vec3 corner_d, glm::vec3 colour) {
+			glm::vec3 normal = glm::normalize(glm::cross(corner_b - corner_a, corner_c - corner_a));
+			uint32_t base_index = static_cast<uint32_t>(mesh.vertices.size());
+			mesh.vertices.push_back({ corner_a, normal, colour, glm::vec2(0.0f, 0.0f) });
+			mesh.vertices.push_back({ corner_b, normal, colour, glm::vec2(8.0f, 0.0f) });
+			mesh.vertices.push_back({ corner_c, normal, colour, glm::vec2(8.0f, 8.0f) });
+			mesh.vertices.push_back({ corner_d, normal, colour, glm::vec2(0.0f, 8.0f) });
+			for (uint32_t offset : { 0U, 1U, 2U, 0U, 2U, 3U }) mesh.indices.push_back(base_index + offset);
+		};
+		MeshData ground_data, box_data;
+		add_quad(ground_data, { -20, 0, 20 }, { 20, 0, 20 }, { 20, 0, -20 }, { -20, 0, -20 }, glm::vec3(1.0f));
+		glm::vec3 box_colour(0.7f, 0.3f, 0.25f);
+		add_quad(box_data, { -0.4f, 0, 0.4f }, { 0.4f, 0, 0.4f }, { 0.4f, 1.2f, 0.4f }, { -0.4f, 1.2f, 0.4f }, box_colour);
+		add_quad(box_data, { 0.4f, 0, -0.4f }, { -0.4f, 0, -0.4f }, { -0.4f, 1.2f, -0.4f }, { 0.4f, 1.2f, -0.4f }, box_colour);
+		add_quad(box_data, { 0.4f, 0, 0.4f }, { 0.4f, 0, -0.4f }, { 0.4f, 1.2f, -0.4f }, { 0.4f, 1.2f, 0.4f }, box_colour);
+		add_quad(box_data, { -0.4f, 0, -0.4f }, { -0.4f, 0, 0.4f }, { -0.4f, 1.2f, 0.4f }, { -0.4f, 1.2f, -0.4f }, box_colour);
+		add_quad(box_data, { -0.4f, 1.2f, 0.4f }, { 0.4f, 1.2f, 0.4f }, { 0.4f, 1.2f, -0.4f }, { -0.4f, 1.2f, -0.4f }, box_colour);
+		ground_mesh.upload(ground_data);
+		box_mesh.upload(box_data);
+		ground_mesh.set_instances({ { glm::mat4(1.0f), glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) } });
+	}
+	box_mesh.set_instances({ { glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -3.0f)), glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) } });
+	if (!is_shadow_pass) {
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, frame_inputs.textures->get(frame_inputs.world->ground_texture).gl_texture_id);
+		glUniform1f(scene_program.emissive_strength, 0.0f);
+	}
+	ground_mesh.draw_instances();
+	if (!is_shadow_pass) glBindTexture(GL_TEXTURE_2D, frame_inputs.textures->get("plain").gl_texture_id);
+	box_mesh.draw_instances();
+}
+
+int FramePipeline::incomplete_framebuffers()
+{
+	return incomplete_framebuffer_count;
+}
+
+void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, int window_height)
+{
+	const WorldDefinition &world = *frame_inputs.world;
+	// Tracer has no plant sway and no vertex snap, so both settle while traced image is blended in and two images line up
+	glm::vec3 raster_wind = world.wind_direction;
+	bool traced_image_shown = false;
+	glm::mat4 view_projection = frame_inputs.projection_matrix * frame_inputs.view_matrix;
+	glDisable(GL_CULL_FACE);
+
+	// Pass 2: scene into three targets at internal resolution
+	glBindFramebuffer(GL_FRAMEBUFFER, scene_framebuffer);
+	glViewport(0, 0, internal_width, internal_height);
+	// Depth writes back on, or clear below leaves last frame in depth buffer
+	glDepthMask(GL_TRUE);
+	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+	glDisable(GL_DEPTH_TEST);
+	glDepthMask(GL_FALSE);
+	glUseProgram(sky_program);
+	set_uniform(sky_program, "inverse_view_projection", glm::inverse(view_projection));
+	set_uniform(sky_program, "camera_position", frame_inputs.camera_position);
+	set_sky_uniforms(sky_program, world, frame_inputs.time_seconds);
+	draw_fullscreen();
+	glEnable(GL_DEPTH_TEST);
+	glDepthMask(GL_TRUE);
+
+	for (const SceneProgram *scene_program : { &static_scene_program }) {
+		glUseProgram(scene_program->program_id);
+		glUniformMatrix4fv(scene_program->view_projection, 1, GL_FALSE, glm::value_ptr(view_projection));
+		glUniformMatrix4fv(scene_program->view_matrix, 1, GL_FALSE, glm::value_ptr(frame_inputs.view_matrix));
+		glUniform1f(scene_program->time_seconds, frame_inputs.time_seconds);
+		glUniform3fv(scene_program->wind_direction, 1, glm::value_ptr(raster_wind));
+		glUniform3fv(scene_program->key_light_direction, 1, glm::value_ptr(world.key_light_direction));
+		glUniform3fv(scene_program->key_light_colour, 1, glm::value_ptr(world.key_light_colour));
+		glUniform3fv(scene_program->ambient_sky_colour, 1, glm::value_ptr(world.ambient_sky_colour));
+		glUniform3fv(scene_program->ambient_ground_colour, 1, glm::value_ptr(world.ambient_ground_colour));
+		glUniform1i(scene_program->albedo_texture, 0);
+		glActiveTexture(GL_TEXTURE0);
+		draw_world_geometry(frame_inputs, *scene_program, false);
+	}
+
+	// Pass 3: SSAO and its blur
+	glDisable(GL_DEPTH_TEST);
+	glDepthMask(GL_FALSE);
+	// Pass 8: tone map and PS1 output at window size
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glViewport(0, 0, window_width, window_height);
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT);
+	// Largest rectangle with internal aspect, black bars fill rest, so a resized window never stretches picture
+	float internal_aspect = static_cast<float>(internal_width) / internal_height;
+	int picture_width = std::min(window_width, static_cast<int>(window_height * internal_aspect + 0.5f));
+	int picture_height = std::min(window_height, static_cast<int>(window_width / internal_aspect + 0.5f));
+	glViewport((window_width - picture_width) / 2, (window_height - picture_height) / 2, picture_width, picture_height);
+	glUseProgram(final_output_program);
+	bind_texture_unit(final_output_program, "direct_light_texture", 0, direct_light_texture);
+	bind_texture_unit(final_output_program, "ambient_light_texture", 1, ambient_light_texture);
+	set_uniform(final_output_program, "internal_resolution", glm::vec2(internal_width, internal_height));
+	set_uniform(final_output_program, "exposure", world.exposure);
+	draw_fullscreen();
+	glActiveTexture(GL_TEXTURE0);
+}
+
+void FramePipeline::release()
+{
+	GLuint textures_to_delete[] = { shadow_depth_texture, far_shadow_depth_texture, direct_light_texture, ambient_light_texture, view_normal_texture, scene_depth_texture,
+		occlusion_texture, occlusion_blurred_texture, combined_texture, pixelated_texture, depth_copy_texture, bloom_textures[0], bloom_textures[1], rotation_noise_texture };
+	glDeleteTextures(sizeof(textures_to_delete) / sizeof(GLuint), textures_to_delete);
+	GLuint framebuffers_to_delete[] = { shadow_framebuffer, far_shadow_framebuffer, scene_framebuffer, occlusion_framebuffer, occlusion_blur_framebuffer,
+		combined_framebuffer, bloom_framebuffers[0], bloom_framebuffers[1], pixelated_framebuffer, depth_copy_framebuffer };
+	glDeleteFramebuffers(sizeof(framebuffers_to_delete) / sizeof(GLuint), framebuffers_to_delete);
+	for (GLuint program_id : { static_scene_program.program_id, skinned_scene_program.program_id, static_shadow_program.program_id, skinned_shadow_program.program_id,
+		sky_program, ssao_program, ssao_blur_program, composite_program, traced_blend_program, trail_program, particle_program, glass_program, water_surface_program, character_pixelate_program,
+		bloom_bright_program, bloom_blur_program, final_output_program }) {
+		glDeleteProgram(program_id);
+	}
+	trail_marks.release();
+	glDeleteVertexArrays(1, &empty_vertex_array);
+}
