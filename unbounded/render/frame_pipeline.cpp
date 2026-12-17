@@ -120,6 +120,28 @@ void FramePipeline::initialise(int new_internal_width, int new_internal_height)
 	glGenVertexArrays(1, &empty_vertex_array);
 	create_targets();
 	load_programs();
+
+	// Hemisphere kernel, samples pulled toward centre so near contacts count more
+	SeededRandom kernel_random(4242U);
+	const int kernel_size = 24;
+	for (int sample_index = 0; sample_index < kernel_size; ++sample_index) {
+		glm::vec3 sample_direction(kernel_random.next_range(-1.0f, 1.0f), kernel_random.next_range(-1.0f, 1.0f), kernel_random.next_range(0.05f, 1.0f));
+		sample_direction = glm::normalize(sample_direction) * kernel_random.next_unit_float();
+		float sample_fraction = static_cast<float>(sample_index) / kernel_size;
+		sample_direction *= 0.1f + 0.9f * sample_fraction * sample_fraction;
+		ssao_kernel.push_back(sample_direction);
+	}
+	std::vector<glm::vec3> noise_vectors;
+	for (int noise_index = 0; noise_index < 16; ++noise_index) {
+		noise_vectors.push_back(glm::vec3(kernel_random.next_range(-1.0f, 1.0f), kernel_random.next_range(-1.0f, 1.0f), 0.0f));
+	}
+	glGenTextures(1, &rotation_noise_texture);
+	glBindTexture(GL_TEXTURE_2D, rotation_noise_texture);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, 4, 4, 0, GL_RGB, GL_FLOAT, noise_vectors.data());
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 }
 
 void FramePipeline::create_targets()
@@ -158,6 +180,23 @@ void FramePipeline::create_targets()
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	scene_framebuffer = create_framebuffer({ direct_light_texture, ambient_light_texture, view_normal_texture }, scene_depth_texture);
+
+	occlusion_texture = create_colour_texture(internal_width, internal_height, GL_R8, GL_RED, GL_LINEAR);
+	occlusion_framebuffer = create_framebuffer({ occlusion_texture }, 0);
+	occlusion_blurred_texture = create_colour_texture(internal_width, internal_height, GL_R8, GL_RED, GL_LINEAR);
+	occlusion_blur_framebuffer = create_framebuffer({ occlusion_blurred_texture }, 0);
+
+	// Combined frame shares scene depth so trail and particles depth test against world
+	combined_texture = create_colour_texture(internal_width, internal_height, GL_RGBA16F, GL_RGBA, GL_LINEAR);
+	combined_framebuffer = create_framebuffer({ combined_texture }, scene_depth_texture);
+	glGenTextures(1, &depth_copy_texture);
+	glBindTexture(GL_TEXTURE_2D, depth_copy_texture);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, internal_width, internal_height, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	depth_copy_framebuffer = create_framebuffer({}, depth_copy_texture);
 }
 
 FramePipeline::SceneProgram FramePipeline::load_scene_program(const char *vertex_file, const char *fragment_file)
@@ -193,6 +232,9 @@ void FramePipeline::load_programs()
 	static_scene_program = load_scene_program("scene_static.vert", "scene.frag");
 	static_shadow_program = load_scene_program("shadow_static.vert", "shadow.frag");
 	sky_program = load_program("fullscreen.vert", "sky.frag");
+	ssao_program = load_program("fullscreen.vert", "ssao.frag");
+	ssao_blur_program = load_program("fullscreen.vert", "ssao_blur.frag");
+	composite_program = load_program("fullscreen.vert", "composite.frag");
 	final_output_program = load_program("fullscreen.vert", "final_output.frag");
 }
 
@@ -340,9 +382,44 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		draw_world_geometry(frame_inputs, *scene_program, false);
 	}
 
+	// Depth copy for passes that draw into a framebuffer holding real depth buffer, so none samples a texture it is attached to
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, scene_framebuffer);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, depth_copy_framebuffer);
+	glBlitFramebuffer(0, 0, internal_width, internal_height, 0, 0, internal_width, internal_height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+
 	// Pass 3: SSAO and its blur
 	glDisable(GL_DEPTH_TEST);
 	glDepthMask(GL_FALSE);
+	glBindFramebuffer(GL_FRAMEBUFFER, occlusion_framebuffer);
+	glUseProgram(ssao_program);
+	bind_texture_unit(ssao_program, "view_normal_texture", 0, view_normal_texture);
+	bind_texture_unit(ssao_program, "depth_texture", 1, scene_depth_texture);
+	bind_texture_unit(ssao_program, "rotation_noise_texture", 2, rotation_noise_texture);
+	set_uniform(ssao_program, "projection_matrix", frame_inputs.projection_matrix);
+	set_uniform(ssao_program, "inverse_projection_matrix", glm::inverse(frame_inputs.projection_matrix));
+	set_uniform(ssao_program, "noise_uv_scale", glm::vec2(internal_width / 4.0f, internal_height / 4.0f));
+	set_uniform(ssao_program, "sample_radius", 0.6f);
+	glUniform3fv(uniform_location(ssao_program, "kernel_samples"), static_cast<GLsizei>(ssao_kernel.size()), glm::value_ptr(ssao_kernel[0]));
+	draw_fullscreen();
+	glBindFramebuffer(GL_FRAMEBUFFER, occlusion_blur_framebuffer);
+	glUseProgram(ssao_blur_program);
+	bind_texture_unit(ssao_blur_program, "occlusion_texture", 0, occlusion_texture);
+	draw_fullscreen();
+
+	// Pass 4: combine direct, ambient times occlusion, then fog
+	glBindFramebuffer(GL_FRAMEBUFFER, combined_framebuffer);
+	glUseProgram(composite_program);
+	bind_texture_unit(composite_program, "direct_light_texture", 0, direct_light_texture);
+	bind_texture_unit(composite_program, "ambient_light_texture", 1, ambient_light_texture);
+	bind_texture_unit(composite_program, "occlusion_texture", 2, occlusion_blurred_texture);
+	bind_texture_unit(composite_program, "depth_texture", 3, depth_copy_texture);
+	set_uniform(composite_program, "inverse_projection_matrix", glm::inverse(frame_inputs.projection_matrix));
+	set_uniform(composite_program, "fog_colour", world.fog_colour);
+	set_uniform(composite_program, "fog_density", world.fog_density);
+	set_uniform(composite_program, "ambient_occlusion_enabled", frame_inputs.toggles.ambient_occlusion_enabled ? 1.0f : 0.0f);
+	set_uniform(composite_program, "ambient_occlusion_strength", 1.6f);
+	draw_fullscreen();
+
 	// Pass 8: tone map and PS1 output at window size
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glViewport(0, 0, window_width, window_height);
@@ -354,10 +431,11 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	int picture_height = std::min(window_height, static_cast<int>(window_width / internal_aspect + 0.5f));
 	glViewport((window_width - picture_width) / 2, (window_height - picture_height) / 2, picture_width, picture_height);
 	glUseProgram(final_output_program);
-	bind_texture_unit(final_output_program, "direct_light_texture", 0, direct_light_texture);
-	bind_texture_unit(final_output_program, "ambient_light_texture", 1, ambient_light_texture);
+	bind_texture_unit(final_output_program, "combined_texture", 0, combined_texture);
+	bind_texture_unit(final_output_program, "occlusion_texture", 2, occlusion_blurred_texture);
 	set_uniform(final_output_program, "internal_resolution", glm::vec2(internal_width, internal_height));
 	set_uniform(final_output_program, "exposure", world.exposure);
+	set_uniform(final_output_program, "debug_view", frame_inputs.toggles.debug_view);
 	draw_fullscreen();
 	glActiveTexture(GL_TEXTURE0);
 	last_light_view_projection = light_view_projection;

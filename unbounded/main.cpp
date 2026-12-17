@@ -230,6 +230,7 @@ int main(int argument_count, char **argument_values)
 		frame_inputs.camera_position = camera_position;
 		frame_inputs.shadow_focus = glm::vec3(0.0f, 0.0f, -3.0f);
 		frame_inputs.time_seconds = application.elapsed_seconds;
+		frame_inputs.toggles = application.render_toggles;
 
 		int framebuffer_width = 0, framebuffer_height = 0;
 		glfwGetFramebufferSize(application.window, &framebuffer_width, &framebuffer_height);
@@ -264,6 +265,8 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	// While card is open, any key closes it and does nothing else, so a stray T does not turn tracing off
 	switch (key) {
 	case GLFW_KEY_ESCAPE: glfwSetWindowShouldClose(window, GL_TRUE); break;
+	case GLFW_KEY_O: application.render_toggles.ambient_occlusion_enabled = !application.render_toggles.ambient_occlusion_enabled; break;
+	case GLFW_KEY_V: application.render_toggles.debug_view = (application.render_toggles.debug_view + 1) % 4; break;
 	default: break;
 	}
 }
