@@ -4,6 +4,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <core/resource_paths.h>
+#include <core/third_person_camera.h>
 #include <render/frame_pipeline.h>
 #include <render/text_overlay.h>
 #include <core/hash_noise.h>
@@ -29,6 +30,8 @@ const int internal_width = 480;
 const int internal_height = 360;
 const float field_of_view_degrees = 60.0f;
 
+enum class TransitionPhase { none, fading_out, fading_in };
+
 struct ApplicationState {
 	GLFWwindow *window = nullptr;
 
@@ -38,14 +41,34 @@ struct ApplicationState {
 	TextureLibrary texture_library;
 	FramePipeline frame_pipeline;
 	TextOverlay text_overlay;
+	ThirdPersonCamera follow_camera;
 
+	// Player
+	glm::vec3 player_position = glm::vec3(0.0f);
+	float player_yaw = 0.0f;
+	float walk_blend = 0.0f;
+	float walk_animation_time = 0.0f;
 	float scripted_forward_input = 0.0f;
 	float scripted_turn_input = 0.0f;
+
+	// Transition between worlds
+	TransitionPhase transition_phase = TransitionPhase::none;
+	float transition_timer = 0.0f;
 
 	// Toggles
 	RenderToggles render_toggles;
 	bool show_frame_rate = true;
 	int benchmark_exit_code = 0;
+
+	// Mouse buttons held, right drag steers, both walk forward, middle walks back
+	bool left_button_held = false;
+	bool right_button_held = false;
+	bool middle_button_held = false;
+
+	// Mouse orbit
+	bool mouse_dragging = false;
+	double last_cursor_x = 0.0, last_cursor_y = 0.0;
+	float seconds_since_orbit_input = 10.0f;
 
 	// Frame timing
 	float frames_per_second = 0.0f;
@@ -65,6 +88,9 @@ ApplicationState application;
 SelfTestState self_test;
 
 void key_callback(GLFWwindow *window, int key, int scancode, int action, int mode);
+void scroll_callback(GLFWwindow *window, double offset_x, double offset_y);
+void mouse_button_callback(GLFWwindow *window, int button, int action, int mods);
+void cursor_callback(GLFWwindow *window, double cursor_x, double cursor_y);
 
 // Stand in until worlds arrive: open ground under a low sun
 WorldDefinition make_test_ground_world()
@@ -92,12 +118,66 @@ const WorldDefinition &current_world()
 	return application.world_sequence[application.current_world_index];
 }
 
+glm::vec3 forward_from_yaw(float yaw_radians)
+{
+	return glm::vec3(-std::sin(yaw_radians), 0.0f, -std::cos(yaw_radians));
+}
+
 void enter_world(int world_index)
 {
 	application.current_world_index = world_index;
 	const WorldDefinition &world = current_world();
 
+	application.player_position = glm::vec3(0.0f);
+	application.player_yaw = 0.0f;
+	// Closer camera in small room, usual distance outside
+	application.follow_camera.orbit_distance = world.is_infinite ? 3.6f : 2.6f;
+	application.follow_camera.orbit_pitch = 0.2f;
+	// Limits first, so snapped eye already sits inside room
+	application.follow_camera.snap_behind(application.player_position, application.player_yaw);
+
 	std::cout << "Entered world " << world.world_name << std::endl;
+}
+
+glm::mat4 character_model_matrix()
+{
+	glm::mat4 model_matrix = glm::translate(glm::mat4(1.0f), application.player_position);
+	return glm::rotate(model_matrix, application.player_yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+}
+
+void update_player(float delta_seconds)
+{
+	GLFWwindow *window = application.window;
+	float forward_input = application.scripted_forward_input;
+	float turn_input = application.scripted_turn_input;
+	bool is_running = false;
+	if (application.transition_phase == TransitionPhase::none) {
+		if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) forward_input += 1.0f;
+		if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS) forward_input -= 1.0f;
+		if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) turn_input += 1.0f;
+		if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) turn_input -= 1.0f;
+		is_running = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
+		if (application.left_button_held && application.right_button_held) forward_input += 1.0f;
+		if (application.middle_button_held) forward_input -= 1.0f;
+		forward_input = std::clamp(forward_input, -1.0f, 1.0f);
+	}
+
+	application.player_yaw += turn_input * 2.2f * delta_seconds;
+	float walk_speed = forward_input > 0.0f ? (is_running ? 4.2f : 2.2f) : 1.3f;
+	glm::vec3 previous_position = application.player_position;
+	glm::vec3 proposed_position = previous_position + forward_from_yaw(application.player_yaw) * forward_input * walk_speed * delta_seconds;
+
+	application.player_position = proposed_position;
+
+	glm::vec3 horizontal_step = proposed_position - previous_position;
+	horizontal_step.y = 0.0f;
+	float step_length = glm::length(horizontal_step);
+
+	// Blend toward walk when moving, clip speed follows ground speed
+	float target_walk_blend = std::fabs(forward_input) > 0.01f ? 1.0f : 0.0f;
+	application.walk_blend += (target_walk_blend - application.walk_blend) * std::min(1.0f, delta_seconds * 6.0f);
+	float ground_speed = step_length / std::max(delta_seconds, 1e-4f);
+	application.walk_animation_time += delta_seconds * std::clamp(ground_speed / 2.2f, 0.4f, 2.0f) * (forward_input < 0.0f ? -1.0f : 1.0f);
 }
 
 void draw_overlay_text(int framebuffer_width, int framebuffer_height)
@@ -164,10 +244,12 @@ void run_self_test_step()
 			return;
 		}
 		enter_world(self_test.world_index);
+		application.transition_phase = TransitionPhase::none;
 		self_test.frames_in_world = 0;
 		std::cout << "Self testing " << current_world().world_name << std::endl;
 	}
 	self_test.frames_in_world++;
+	application.scripted_forward_input = current_world().is_infinite ? 1.0f : 0.0f;
 	if (self_test.frames_in_world == raster_frames) {
 		check_rendered_frame("raster");
 	}
@@ -199,6 +281,9 @@ int main(int argument_count, char **argument_values)
 	// No vsync when measuring, so frame rate is not capped at screen refresh
 	glfwSwapInterval(1);
 	glfwSetKeyCallback(application.window, key_callback);
+	glfwSetScrollCallback(application.window, scroll_callback);
+	glfwSetMouseButtonCallback(application.window, mouse_button_callback);
+	glfwSetCursorPosCallback(application.window, cursor_callback);
 	if (gladLoadGL(glfwGetProcAddress) == 0) {
 		std::cerr << "Failed to initialize OpenGL context." << std::endl;
 		return -1;
@@ -236,17 +321,22 @@ int main(int argument_count, char **argument_values)
 			glfwSetWindowTitle(application.window, title_text.str().c_str());
 		}
 
-		glm::vec3 camera_position(0.0f, 2.2f, 4.0f);
-		glm::mat4 view_matrix = glm::lookAt(camera_position, glm::vec3(0.0f, 0.8f, -3.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+		update_player(delta_seconds);
+
+		application.seconds_since_orbit_input += delta_seconds;
+		application.follow_camera.update(application.player_position, application.player_yaw, delta_seconds, application.seconds_since_orbit_input > 1.5f);
+
+		glm::mat4 view_matrix = application.follow_camera.view_matrix();
 		glm::mat4 projection_matrix = glm::perspective(glm::radians(field_of_view_degrees), static_cast<float>(internal_width) / internal_height, 0.1f, 300.0f);
 
 		FrameInputs frame_inputs;
 		frame_inputs.world = &current_world();
 		frame_inputs.textures = &application.texture_library;
+		frame_inputs.character_model_matrix = character_model_matrix();
 		frame_inputs.view_matrix = view_matrix;
 		frame_inputs.projection_matrix = projection_matrix;
-		frame_inputs.camera_position = camera_position;
-		frame_inputs.shadow_focus = glm::vec3(0.0f, 0.0f, -3.0f);
+		frame_inputs.camera_position = application.follow_camera.eye_position;
+		frame_inputs.shadow_focus = application.player_position;
 		frame_inputs.time_seconds = application.elapsed_seconds;
 		frame_inputs.toggles = application.render_toggles;
 
@@ -292,5 +382,39 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	case GLFW_KEY_V: application.render_toggles.debug_view = (application.render_toggles.debug_view + 1) % 4; break;
 	default: break;
 	}
+}
+
+void scroll_callback(GLFWwindow *, double, double offset_y)
+{
+	application.follow_camera.add_zoom_input(static_cast<float>(offset_y));
+}
+
+void mouse_button_callback(GLFWwindow *window, int button, int action, int)
+{
+	bool is_pressed = action == GLFW_PRESS;
+	if (button == GLFW_MOUSE_BUTTON_LEFT) application.left_button_held = is_pressed;
+	if (button == GLFW_MOUSE_BUTTON_RIGHT) application.right_button_held = is_pressed;
+	if (button == GLFW_MOUSE_BUTTON_MIDDLE) application.middle_button_held = is_pressed;
+	application.mouse_dragging = application.left_button_held || application.right_button_held;
+	glfwGetCursorPos(window, &application.last_cursor_x, &application.last_cursor_y);
+}
+
+void cursor_callback(GLFWwindow *, double cursor_x, double cursor_y)
+{
+	if (application.mouse_dragging) {
+		float delta_x = static_cast<float>(cursor_x - application.last_cursor_x);
+		float delta_y = static_cast<float>(cursor_y - application.last_cursor_y);
+		if (application.right_button_held) {
+			// Right drag turns character left and right, camera swings round behind her
+			application.player_yaw -= delta_x * 0.006f;
+			application.follow_camera.add_orbit_input(-delta_x * 0.006f, delta_y * 0.005f);
+		} else {
+			// Left drag only orbits camera to look around
+			application.follow_camera.add_orbit_input(-delta_x * 0.006f, delta_y * 0.005f);
+			application.seconds_since_orbit_input = 0.0f;
+		}
+	}
+	application.last_cursor_x = cursor_x;
+	application.last_cursor_y = cursor_y;
 }
 }

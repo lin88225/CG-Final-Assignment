@@ -296,7 +296,8 @@ void FramePipeline::draw_world_geometry(const FrameInputs &frame_inputs, const S
 		box_mesh.upload(box_data);
 		ground_mesh.set_instances({ { glm::mat4(1.0f), glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) } });
 	}
-	box_mesh.set_instances({ { glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -3.0f)), glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) } });
+	// Box stands where player is until character model arrives
+	box_mesh.set_instances({ { frame_inputs.character_model_matrix, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) } });
 	if (!is_shadow_pass) {
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D, frame_inputs.textures->get(frame_inputs.world->ground_texture).gl_texture_id);

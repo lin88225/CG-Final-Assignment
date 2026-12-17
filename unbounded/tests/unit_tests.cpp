@@ -2,6 +2,7 @@
 // Run with "ctest" in build folder, or "./unbounded_tests" directly. Exit code is number of failed checks
 
 #include <core/hash_noise.h>
+#include <core/third_person_camera.h>
 #include <world/world_definitions.h>
 #include <core/resource_paths.h>
 
@@ -70,11 +71,28 @@ void test_hash_noise()
 	check(noise_in_range, "value noise stays in [0, 1] a million metres out");
 	check(largest_step < 0.05, "value noise has no jumps between 1 cm samples");
 }
+
+void test_camera_follows_player()
+{
+	ThirdPersonCamera follow_camera;
+	follow_camera.orbit_distance = 3.6f;
+	follow_camera.snap_behind(glm::vec3(5.0f, 0.0f, 5.0f), 0.0f);
+	glm::vec3 eye_offset = follow_camera.eye_position - glm::vec3(5.0f, 0.0f, 5.0f);
+	// Player faces minus z at yaw zero, so camera sits on plus z side
+	check(eye_offset.z > 1.0f, "camera snaps behind player");
+	check(std::fabs(glm::length(glm::vec2(eye_offset.x, eye_offset.z)) - 3.6f) < 1.2f, "camera keeps about orbit distance");
+
+	follow_camera.set_eye_limits(glm::vec3(-1.0f, 0.3f, -1.0f), glm::vec3(1.0f, 2.0f, 1.0f), true);
+	follow_camera.snap_behind(glm::vec3(0.0f), 0.0f);
+	glm::vec3 limited_eye = follow_camera.eye_position;
+	check(limited_eye.x <= 1.0f + 1e-4f && limited_eye.z <= 1.0f + 1e-4f && limited_eye.y <= 2.0f + 1e-4f, "eye stays inside room limits");
+}
 }
 
 int main()
 {
 	run_test("hash and noise are deterministic and smooth", test_hash_noise);
+	run_test("third person camera", test_camera_follows_player);
 	std::cout << passed_check_count << " checks passed, " << failed_check_count << " failed" << std::endl;
 	return failed_check_count;
 }

@@ -37,6 +37,7 @@ add_executable(tracing_unbounded
 	unbounded/render/frame_pipeline.cpp
 	unbounded/render/text_overlay.cpp
 	unbounded/character/gltf_implementation.cpp
+	unbounded/core/third_person_camera.cpp
 )
 
 target_link_libraries(tracing_unbounded
@@ -64,6 +65,7 @@ add_executable(unbounded_tests
 	unbounded/render/shader.cpp
 	unbounded/render/mesh_buffer.cpp
 	unbounded/render/texture_library.cpp
+	unbounded/core/third_person_camera.cpp
 	unbounded/character/gltf_implementation.cpp
 )
 target_link_libraries(unbounded_tests
