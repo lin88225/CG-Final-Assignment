@@ -8,6 +8,7 @@ in vec2 texture_coordinate;
 // Lighting split so SSAO can darken ambient only
 layout(location = 0) out vec3 direct_light_output;
 layout(location = 1) out vec3 ambient_light_output;
+// Alpha marks character pixels, read by character_pixelate.frag
 layout(location = 2) out vec4 view_normal_output;
 
 uniform sampler2D albedo_texture;
@@ -24,6 +25,7 @@ uniform vec3 ambient_ground_colour;
 uniform float emissive_strength;
 uniform float shadow_texel_size;
 uniform float time_seconds;
+uniform float character_mask_value;
 
 // One cascade: lit fraction from 3 by 3 PCF, and how far inside map point lies (0 at edge, 1 well inside)
 float sample_cascade(sampler2DShadow cascade_map, mat4 cascade_view_projection, vec3 offset_position, float texel_size, out float inside_amount)
@@ -76,5 +78,5 @@ void main()
 	// Hemisphere ambient, sky from above and bounce from ground below
 	vec3 hemisphere_light = mix(ambient_ground_colour, ambient_sky_colour, surface_normal.y * 0.5 + 0.5);
 	ambient_light_output = albedo * hemisphere_light;
-	view_normal_output = vec4(normalize(mat3(view_matrix) * surface_normal), 0.0);
+	view_normal_output = vec4(normalize(mat3(view_matrix) * surface_normal), character_mask_value);
 }

@@ -37,6 +37,7 @@ add_executable(tracing_unbounded
 	unbounded/render/frame_pipeline.cpp
 	unbounded/render/text_overlay.cpp
 	unbounded/character/skinned_character.cpp
+	unbounded/character/idle_fidget.cpp
 	unbounded/character/gltf_implementation.cpp
 	unbounded/core/third_person_camera.cpp
 )
@@ -68,6 +69,7 @@ add_executable(unbounded_tests
 	unbounded/render/texture_library.cpp
 	unbounded/core/third_person_camera.cpp
 	unbounded/character/gltf_implementation.cpp
+	unbounded/character/idle_fidget.cpp
 )
 target_link_libraries(unbounded_tests
 	${OPENGL_LIBRARY}

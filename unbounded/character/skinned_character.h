@@ -1,6 +1,7 @@
 #ifndef SKINNED_CHARACTER_H
 #define SKINNED_CHARACTER_H
 
+#include <character/idle_fidget.h>
 #include <render/texture_library.h>
 
 #include <glad/gl.h>
@@ -77,6 +78,16 @@ public:
 	void advance_one_shot(float delta_seconds);
 	bool is_playing_one_shot() const { return one_shot_clip_index >= 0; }
 
+	// Idle fidgets: index into build_idle_fidget_clips, skipped when rig lacks a joint it needs
+	size_t idle_fidget_count() const { return fidget_clips.size(); }
+	bool idle_fidget_available(size_t fidget_index) const;
+	const std::string &idle_fidget_name(size_t fidget_index) const { return fidget_clips[fidget_index].fidget_name; }
+	// Plays a glb clip of same name if model has one, otherwise built in version
+	bool play_idle_fidget(size_t fidget_index);
+	// Fades fidget out over a quarter second, used when she starts walking
+	void stop_idle_fidget();
+	void advance_idle_fidget(float delta_seconds);
+	bool is_fidgeting() const { return active_fidget_index >= 0 || fidget_from_model_clip; }
 	size_t joint_count() const { return skin_joint_nodes.size(); }
 
 	bool is_loaded() const { return !primitive_list.empty(); }
@@ -91,6 +102,8 @@ private:
 	std::vector<NodePose> build_blended_pose(float idle_time_seconds, float walk_time_seconds, float walk_amount) const;
 	void compute_skinning_matrices(const std::vector<NodePose> &poses);
 	void compute_normalisation(float target_height_metres);
+	void find_fidget_joints();
+	void apply_idle_fidget(std::vector<NodePose> &poses) const;
 
 	std::vector<NodePose> rest_poses;
 	std::vector<std::string> node_names;
@@ -110,8 +123,20 @@ private:
 	std::vector<glm::mat4> global_node_transforms;
 	glm::mat4 model_normalisation = glm::mat4(1.0f);
 
+	std::vector<int> nodes_parent_first;
+	std::vector<std::vector<int>> children_of_node;
 	// Where she faces in glTF space, found from toes, gives body space for fidgets
 	glm::vec3 model_forward_direction = glm::vec3(0.0f, 0.0f, 1.0f);
+	std::vector<FidgetClip> fidget_clips;
+	// For each fidget and each motion: node it moves, and child that shows which way an aimed bone points
+	std::vector<std::vector<int>> fidget_motion_nodes;
+	std::vector<std::vector<int>> fidget_motion_child_nodes;
+	int active_fidget_index = -1;
+	bool fidget_from_model_clip = false;
+	float fidget_time = 0.0f;
+	// One while playing, falls to zero when stopped early
+	float fidget_strength = 0.0f;
+	bool fidget_stopping = false;
 };
 
 #endif

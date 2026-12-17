@@ -128,6 +128,7 @@ bool SkinnedCharacter::load(const std::string &model_path, float target_height_m
 	read_primitives(gltf_model);
 	choose_clips();
 	compute_normalisation(target_height_metres);
+	find_fidget_joints();
 	update_pose(0.0f, 0.0f, 0.0f);
 	std::cout << "Loaded character " << model_path << " with " << skin_joint_nodes.size() << " joints and " << clips.size() << " clips" << std::endl;
 	return true;
@@ -420,6 +421,7 @@ std::vector<NodePose> SkinnedCharacter::build_blended_pose(float idle_time_secon
 			blended_poses[node_index].scale = glm::mix(blended_poses[node_index].scale, one_shot_poses[node_index].scale, one_shot_weight);
 		}
 	}
+	apply_idle_fidget(blended_poses);
 	if (root_motion_node >= 0) {
 		NodePose &root_pose = blended_poses[root_motion_node];
 		const NodePose &root_rest = rest_poses[root_motion_node];
@@ -525,4 +527,151 @@ void SkinnedCharacter::release()
 		if (primitive.base_colour_texture_id) glDeleteTextures(1, &primitive.base_colour_texture_id);
 	}
 	primitive_list.clear();
+}
+
+void SkinnedCharacter::find_fidget_joints()
+{
+	children_of_node.assign(node_names.size(), {});
+	for (size_t node_index = 0; node_index < node_names.size(); ++node_index) {
+		if (parent_of_node[node_index] >= 0) children_of_node[parent_of_node[node_index]].push_back(static_cast<int>(node_index));
+	}
+	nodes_parent_first.clear();
+	std::vector<int> pending_nodes(root_nodes.rbegin(), root_nodes.rend());
+	while (!pending_nodes.empty()) {
+		int node_index = pending_nodes.back();
+		pending_nodes.pop_back();
+		nodes_parent_first.push_back(node_index);
+		for (int child_index : children_of_node[node_index]) pending_nodes.push_back(child_index);
+	}
+
+	auto find_node = [&](const std::string &wanted_joint_name) {
+		for (size_t node_index = 0; node_index < node_names.size(); ++node_index) {
+			if (node_names[node_index] == wanted_joint_name) return static_cast<int>(node_index);
+		}
+		for (size_t node_index = 0; node_index < node_names.size(); ++node_index) {
+			if (joint_name_matches(wanted_joint_name, node_names[node_index])) return static_cast<int>(node_index);
+		}
+		return -1;
+	};
+	fidget_clips = build_idle_fidget_clips();
+	fidget_motion_nodes.assign(fidget_clips.size(), {});
+	fidget_motion_child_nodes.assign(fidget_clips.size(), {});
+	for (size_t fidget_index = 0; fidget_index < fidget_clips.size(); ++fidget_index) {
+		for (const FidgetJointMotion &motion : fidget_clips[fidget_index].motions) {
+			int node_index = find_node(motion.joint_name);
+			int child_index = -1;
+			if (node_index >= 0) {
+				// Longest child bone shows where this bone points, thumb loses to fingers
+				float longest_offset = 0.0f;
+				for (int candidate_child : children_of_node[node_index]) {
+					float offset_length = glm::length(rest_poses[candidate_child].translation);
+					if (offset_length > longest_offset) {
+						longest_offset = offset_length;
+						child_index = candidate_child;
+					}
+				}
+			}
+			fidget_motion_nodes[fidget_index].push_back(node_index);
+			fidget_motion_child_nodes[fidget_index].push_back(child_index);
+		}
+		std::cout << "Idle fidget " << fidget_clips[fidget_index].fidget_name << (idle_fidget_available(fidget_index) ? " ready" : " skipped, rig lacks a joint") << std::endl;
+	}
+}
+
+bool SkinnedCharacter::idle_fidget_available(size_t fidget_index) const
+{
+	if (fidget_index >= fidget_clips.size()) return false;
+	for (size_t motion_index = 0; motion_index < fidget_clips[fidget_index].motions.size(); ++motion_index) {
+		if (fidget_motion_nodes[fidget_index][motion_index] < 0) return false;
+		bool needs_child = fidget_clips[fidget_index].motions[motion_index].motion_kind == FidgetMotionKind::aim;
+		if (needs_child && fidget_motion_child_nodes[fidget_index][motion_index] < 0) return false;
+	}
+	return true;
+}
+
+bool SkinnedCharacter::play_idle_fidget(size_t fidget_index)
+{
+	if (fidget_index >= fidget_clips.size() || is_playing_one_shot()) return false;
+	// Clip made in Blender wins over built in one
+	if (play_one_shot(fidget_clips[fidget_index].fidget_name)) {
+		fidget_from_model_clip = true;
+		return true;
+	}
+	if (!idle_fidget_available(fidget_index)) return false;
+	active_fidget_index = static_cast<int>(fidget_index);
+	fidget_time = 0.0f;
+	fidget_strength = 1.0f;
+	fidget_stopping = false;
+	return true;
+}
+
+void SkinnedCharacter::stop_idle_fidget()
+{
+	if (fidget_from_model_clip) {
+		// Model clip blends out through its own one shot ease
+		one_shot_clip_index = -1;
+		fidget_from_model_clip = false;
+	}
+	if (active_fidget_index >= 0) fidget_stopping = true;
+}
+
+void SkinnedCharacter::advance_idle_fidget(float delta_seconds)
+{
+	if (fidget_from_model_clip && one_shot_clip_index < 0) fidget_from_model_clip = false;
+	if (active_fidget_index < 0) return;
+	fidget_time += delta_seconds;
+	if (fidget_stopping) fidget_strength = std::max(0.0f, fidget_strength - delta_seconds * 4.0f);
+	if (fidget_time >= fidget_clips[active_fidget_index].duration_seconds || fidget_strength <= 0.0f) {
+		active_fidget_index = -1;
+		fidget_stopping = false;
+	}
+}
+
+void SkinnedCharacter::apply_idle_fidget(std::vector<NodePose> &poses) const
+{
+	if (active_fidget_index < 0 || fidget_strength <= 0.0f) return;
+	const FidgetClip &fidget_clip = fidget_clips[active_fidget_index];
+	const std::vector<int> &motion_nodes = fidget_motion_nodes[active_fidget_index];
+	const std::vector<int> &motion_child_nodes = fidget_motion_child_nodes[active_fidget_index];
+	glm::vec3 body_up(0.0f, 1.0f, 0.0f);
+	glm::vec3 body_right = glm::normalize(glm::cross(model_forward_direction, body_up));
+	auto body_to_model = [&](glm::vec3 body_vector) {
+		return body_vector.x * body_right + body_vector.y * body_up + body_vector.z * model_forward_direction;
+	};
+
+	// Walk parents first, so each change is measured against pose its parent already has
+	std::vector<glm::mat4> global_transforms(poses.size(), glm::mat4(1.0f));
+	for (int node_index : nodes_parent_first) {
+		int parent_index = parent_of_node[node_index];
+		glm::mat4 parent_global = parent_index >= 0 ? global_transforms[parent_index] : glm::mat4(1.0f);
+		glm::mat3 parent_basis(parent_global);
+		parent_basis[0] = glm::normalize(parent_basis[0]);
+		parent_basis[1] = glm::normalize(parent_basis[1]);
+		parent_basis[2] = glm::normalize(parent_basis[2]);
+		glm::quat parent_rotation = glm::normalize(glm::quat_cast(parent_basis));
+		NodePose &node_pose = poses[node_index];
+		for (size_t motion_index = 0; motion_index < fidget_clip.motions.size(); ++motion_index) {
+			if (motion_nodes[motion_index] != node_index) continue;
+			const FidgetJointMotion &motion = fidget_clip.motions[motion_index];
+			float motion_amount = sample_fidget_keys(motion.keys, fidget_time) * fidget_strength;
+			glm::quat model_space_turn(1.0f, 0.0f, 0.0f, 0.0f);
+			if (motion.motion_kind == FidgetMotionKind::turn) {
+				model_space_turn = glm::angleAxis(glm::radians(motion_amount), glm::normalize(body_to_model(motion.body_vector)));
+			} else {
+				int child_index = motion_child_nodes[motion_index];
+				glm::vec3 current_direction = parent_rotation * node_pose.rotation * poses[child_index].translation;
+				if (glm::length(current_direction) < 1e-6f) continue;
+				current_direction = glm::normalize(current_direction);
+				glm::vec3 target_direction = glm::normalize(body_to_model(motion.body_vector));
+				float cosine = glm::clamp(glm::dot(current_direction, target_direction), -1.0f, 1.0f);
+				glm::vec3 turn_axis = glm::cross(current_direction, target_direction);
+				if (glm::length(turn_axis) < 1e-6f) continue;
+				float full_angle = std::acos(cosine);
+				model_space_turn = glm::angleAxis(full_angle * glm::clamp(motion_amount, 0.0f, 1.0f), glm::normalize(turn_axis));
+			}
+			// Turn given in model space becomes a turn in parent space before it joins local rotation
+			node_pose.rotation = glm::normalize(glm::inverse(parent_rotation) * model_space_turn * parent_rotation * node_pose.rotation);
+		}
+		global_transforms[node_index] = parent_global * compose_node_pose(node_pose);
+	}
 }

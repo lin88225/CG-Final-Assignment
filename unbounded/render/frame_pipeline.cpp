@@ -190,6 +190,8 @@ void FramePipeline::create_targets()
 	// Combined frame shares scene depth so trail and particles depth test against world
 	combined_texture = create_colour_texture(internal_width, internal_height, GL_RGBA16F, GL_RGBA, GL_LINEAR);
 	combined_framebuffer = create_framebuffer({ combined_texture }, scene_depth_texture);
+	pixelated_texture = create_colour_texture(internal_width, internal_height, GL_RGBA16F, GL_RGBA, GL_NEAREST);
+	pixelated_framebuffer = create_framebuffer({ pixelated_texture }, 0);
 	glGenTextures(1, &depth_copy_texture);
 	glBindTexture(GL_TEXTURE_2D, depth_copy_texture);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, internal_width, internal_height, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
@@ -243,6 +245,7 @@ void FramePipeline::load_programs()
 	ssao_program = load_program("fullscreen.vert", "ssao.frag");
 	ssao_blur_program = load_program("fullscreen.vert", "ssao_blur.frag");
 	composite_program = load_program("fullscreen.vert", "composite.frag");
+	character_pixelate_program = load_program("fullscreen.vert", "character_pixelate.frag");
 	bloom_bright_program = load_program("fullscreen.vert", "bloom_bright.frag");
 	bloom_blur_program = load_program("fullscreen.vert", "bloom_blur.frag");
 	final_output_program = load_program("fullscreen.vert", "final_output.frag");
@@ -412,6 +415,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		glUniform3fv(scene_program->ambient_sky_colour, 1, glm::value_ptr(world.ambient_sky_colour));
 		glUniform3fv(scene_program->ambient_ground_colour, 1, glm::value_ptr(world.ambient_ground_colour));
 		glUniform1f(scene_program->shadow_texel_size, 1.0f / shadow_map_size);
+		set_uniform(scene_program->program_id, "character_mask_value", scene_program == &skinned_scene_program ? 1.0f : 0.0f);
 		glUniform1i(scene_program->albedo_texture, 0);
 		glUniform1i(scene_program->shadow_map, 1);
 		glActiveTexture(GL_TEXTURE1);
@@ -464,6 +468,47 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	set_uniform(composite_program, "ambient_occlusion_enabled", frame_inputs.toggles.ambient_occlusion_enabled ? 1.0f : 0.0f);
 	set_uniform(composite_program, "ambient_occlusion_strength", 1.6f);
 	draw_fullscreen();
+
+	// Pass 5b: character snapped to coarse pixel grid, then copied back into combined frame
+	if (frame_inputs.toggles.character_pixel_block > 1 && frame_inputs.character) {
+		// Only pixels round character can change, so pass runs in her screen rectangle alone
+		int block_size = frame_inputs.toggles.character_pixel_block;
+		glm::mat4 character_clip = frame_inputs.projection_matrix * frame_inputs.view_matrix * frame_inputs.character_model_matrix;
+		glm::vec2 minimum_pixel(1e9f), maximum_pixel(-1e9f);
+		bool corner_behind_camera = false;
+		for (int corner_index = 0; corner_index < 8; ++corner_index) {
+			glm::vec4 corner(corner_index & 1 ? 0.6f : -0.6f, corner_index & 2 ? 1.6f : -0.05f, corner_index & 4 ? 0.6f : -0.6f, 1.0f);
+			glm::vec4 clip_corner = character_clip * corner;
+			if (clip_corner.w <= 0.05f) { corner_behind_camera = true; break; }
+			glm::vec2 pixel = (glm::vec2(clip_corner) / clip_corner.w * 0.5f + 0.5f) * glm::vec2(internal_width, internal_height);
+			minimum_pixel = glm::min(minimum_pixel, pixel);
+			maximum_pixel = glm::max(maximum_pixel, pixel);
+		}
+		if (corner_behind_camera) {
+			minimum_pixel = glm::vec2(0.0f);
+			maximum_pixel = glm::vec2(internal_width, internal_height);
+		}
+		// Snap outward to whole blocks so every block is read and written in full
+		int rectangle_left = std::max(0, (static_cast<int>(std::floor(minimum_pixel.x)) / block_size - 1) * block_size);
+		int rectangle_bottom = std::max(0, (static_cast<int>(std::floor(minimum_pixel.y)) / block_size - 1) * block_size);
+		int rectangle_right = std::min(internal_width, (static_cast<int>(std::ceil(maximum_pixel.x)) / block_size + 2) * block_size);
+		int rectangle_top = std::min(internal_height, (static_cast<int>(std::ceil(maximum_pixel.y)) / block_size + 2) * block_size);
+		if (rectangle_right > rectangle_left && rectangle_top > rectangle_bottom) {
+			glBindFramebuffer(GL_FRAMEBUFFER, pixelated_framebuffer);
+			glEnable(GL_SCISSOR_TEST);
+			glScissor(rectangle_left, rectangle_bottom, rectangle_right - rectangle_left, rectangle_top - rectangle_bottom);
+			glUseProgram(character_pixelate_program);
+			bind_texture_unit(character_pixelate_program, "combined_texture", 0, combined_texture);
+			bind_texture_unit(character_pixelate_program, "view_normal_texture", 1, view_normal_texture);
+			set_uniform(character_pixelate_program, "block_size", block_size);
+			draw_fullscreen();
+			glDisable(GL_SCISSOR_TEST);
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, pixelated_framebuffer);
+			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, combined_framebuffer);
+			glBlitFramebuffer(rectangle_left, rectangle_bottom, rectangle_right, rectangle_top, rectangle_left, rectangle_bottom, rectangle_right, rectangle_top, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			glBindFramebuffer(GL_FRAMEBUFFER, combined_framebuffer);
+		}
+	}
 
 	// Pass 7: bloom at half resolution
 	glViewport(0, 0, internal_width / 2, internal_height / 2);

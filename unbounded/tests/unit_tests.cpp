@@ -4,7 +4,10 @@
 #include <core/hash_noise.h>
 #include <core/third_person_camera.h>
 #include <world/world_definitions.h>
+#include <character/idle_fidget.h>
 #include <core/resource_paths.h>
+
+#include <tiny_gltf.h>
 
 #include <chrono>
 #include <cmath>
@@ -87,12 +90,76 @@ void test_camera_follows_player()
 	glm::vec3 limited_eye = follow_camera.eye_position;
 	check(limited_eye.x <= 1.0f + 1e-4f && limited_eye.z <= 1.0f + 1e-4f && limited_eye.y <= 2.0f + 1e-4f, "eye stays inside room limits");
 }
+
+void test_idle_fidgets()
+{
+	std::vector<FidgetClip> fidget_clips = build_idle_fidget_clips();
+	check(fidget_clips.size() == 3, "three fidgets: stretch, scratch and sassy");
+	for (const FidgetClip &fidget_clip : fidget_clips) {
+		check(fidget_clip.duration_seconds >= 2.5f && fidget_clip.duration_seconds <= 5.0f, fidget_clip.fidget_name + " is short, so it stays a small moment");
+		bool every_motion_returns_to_idle = true;
+		bool keys_in_order_and_inside_clip = true;
+		for (const FidgetJointMotion &motion : fidget_clip.motions) {
+			if (std::fabs(sample_fidget_keys(motion.keys, 0.0f)) > 1e-4f || std::fabs(sample_fidget_keys(motion.keys, fidget_clip.duration_seconds)) > 1e-4f) every_motion_returns_to_idle = false;
+			for (size_t key_index = 0; key_index < motion.keys.size(); ++key_index) {
+				if (motion.keys[key_index].time_seconds > fidget_clip.duration_seconds) keys_in_order_and_inside_clip = false;
+				if (key_index > 0 && motion.keys[key_index].time_seconds <= motion.keys[key_index - 1].time_seconds) keys_in_order_and_inside_clip = false;
+			}
+			if (motion.motion_kind == FidgetMotionKind::turn) {
+				for (const FidgetKey &key : motion.keys) {
+					if (std::fabs(key.amount) > 20.0f) keys_in_order_and_inside_clip = false;
+				}
+			}
+		}
+		check(every_motion_returns_to_idle, fidget_clip.fidget_name + " starts and ends on plain idle pose");
+		check(keys_in_order_and_inside_clip, fidget_clip.fidget_name + " keys rise in time, sit inside clip and turn no joint past 20 degrees");
+	}
+
+	std::vector<FidgetKey> ramp_keys = { { 1.0f, 0.0f }, { 2.0f, 10.0f } };
+	check(std::fabs(sample_fidget_keys(ramp_keys, 1.5f) - 5.0f) < 1e-4f, "eased key sample is halfway at halfway");
+	check(sample_fidget_keys(ramp_keys, 1.1f) < 1.0f, "eased key sample starts slowly");
+	check(sample_fidget_keys(ramp_keys, 0.0f) == 0.0f && sample_fidget_keys(ramp_keys, 9.0f) == 10.0f, "samples hold flat outside keys");
+
+	check(joint_name_matches("upper_arm_right", "upper_arm_right"), "exact joint name matches");
+	check(joint_name_matches("upper_arm_right", "UpperArm.R"), "Blender style short side matches");
+	check(!joint_name_matches("upper_arm_right", "UpperArm.L"), "other side does not match");
+	check(!joint_name_matches("upper_arm_right", "forearm_right"), "different bone does not match");
+	check(!joint_name_matches("hand_left", "hand_right"), "left never picks right");
+
+	float shortest_wait = 1e9f, longest_wait = 0.0f;
+	for (unsigned int fidget_count = 0; fidget_count < 200; ++fidget_count) {
+		float wait_seconds = seconds_until_next_fidget(fidget_count);
+		shortest_wait = std::min(shortest_wait, wait_seconds);
+		longest_wait = std::max(longest_wait, wait_seconds);
+	}
+	check(shortest_wait >= 14.0f && longest_wait <= 26.0f, "fidgets come 14 to 26 seconds apart");
+	check(longest_wait - shortest_wait > 6.0f, "wait between fidgets varies");
+	check(seconds_until_next_fidget(7) == seconds_until_next_fidget(7), "wait is repeatable for one count");
+
+	// Every joint a fidget moves exists in her model, so none is skipped in game
+	tinygltf::Model character_model;
+	tinygltf::TinyGLTF gltf_loader;
+	std::string error_text, warning_text;
+	bool character_loaded = gltf_loader.LoadBinaryFromFile(&character_model, &error_text, &warning_text, resolve_resource_path("model/character.glb"));
+	check(character_loaded, "character.glb loads");
+	if (!character_loaded) return;
+	for (const FidgetClip &fidget_clip : fidget_clips) {
+		for (const FidgetJointMotion &motion : fidget_clip.motions) {
+			bool joint_found = false;
+			for (const tinygltf::Node &node : character_model.nodes) {
+				if (joint_name_matches(motion.joint_name, node.name)) joint_found = true;
+			}
+			check(joint_found, fidget_clip.fidget_name + " finds joint " + motion.joint_name + " in character.glb");
+		}
+	}
+}
 }
 
 int main()
 {
 	run_test("hash and noise are deterministic and smooth", test_hash_noise);
 	run_test("third person camera", test_camera_follows_player);
+	run_test("idle fidgets", test_idle_fidgets);
 	std::cout << passed_check_count << " checks passed, " << failed_check_count << " failed" << std::endl;
 	return failed_check_count;
 }

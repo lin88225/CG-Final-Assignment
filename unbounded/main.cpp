@@ -51,6 +51,12 @@ struct ApplicationState {
 	float walk_blend = 0.0f;
 	float walk_animation_time = 0.0f;
 	float idle_animation_time = 0.0f;
+	// Idle fidgets: she stretches, scratches her head or cocks a hip after standing still a while
+	float seconds_standing_still = 0.0f;
+	float next_fidget_after_seconds = seconds_until_next_fidget(0);
+	unsigned int fidget_count = 0;
+	int last_fidget_index = -1;
+	float player_yaw_last_frame = 0.0f;
 	float scripted_forward_input = 0.0f;
 	float scripted_turn_input = 0.0f;
 
@@ -166,6 +172,28 @@ void update_player(float delta_seconds)
 	}
 
 	application.player_yaw += turn_input * 2.2f * delta_seconds;
+	SkinnedCharacter &fidget_character = application.player_character;
+	// Any walking or turning ends a fidget straight away, so controls never feel slow
+	bool player_is_still = std::fabs(forward_input) < 0.01f && application.player_yaw == application.player_yaw_last_frame;
+	application.player_yaw_last_frame = application.player_yaw;
+	if (!player_is_still && fidget_character.is_fidgeting()) fidget_character.stop_idle_fidget();
+	bool fidgets_allowed = !self_test.enabled && application.transition_phase == TransitionPhase::none;
+	// Counting starts only once walk has fully blended away
+	if (!player_is_still || application.walk_blend > 0.05f || fidget_character.is_fidgeting() || fidget_character.is_playing_one_shot() || !fidgets_allowed) {
+		application.seconds_standing_still = 0.0f;
+	} else {
+		application.seconds_standing_still += delta_seconds;
+		if (application.seconds_standing_still > application.next_fidget_after_seconds && fidget_character.idle_fidget_count() > 0) {
+			// Hashed pick that never repeats last fidget
+			size_t fidget_total = fidget_character.idle_fidget_count();
+			size_t fidget_index = hash_unsigned_32(application.fidget_count + 31u) % fidget_total;
+			if (static_cast<int>(fidget_index) == application.last_fidget_index) fidget_index = (fidget_index + 1) % fidget_total;
+			if (fidget_character.play_idle_fidget(fidget_index)) application.last_fidget_index = static_cast<int>(fidget_index);
+			application.fidget_count++;
+			application.next_fidget_after_seconds = seconds_until_next_fidget(application.fidget_count);
+			application.seconds_standing_still = 0.0f;
+		}
+	}
 	float walk_speed = forward_input > 0.0f ? (is_running ? 4.2f : 2.2f) : 1.3f;
 	glm::vec3 previous_position = application.player_position;
 	glm::vec3 proposed_position = previous_position + forward_from_yaw(application.player_yaw) * forward_input * walk_speed * delta_seconds;
@@ -183,6 +211,7 @@ void update_player(float delta_seconds)
 	application.walk_animation_time += delta_seconds * std::clamp(ground_speed / 2.2f, 0.4f, 2.0f) * (forward_input < 0.0f ? -1.0f : 1.0f);
 
 	application.idle_animation_time += delta_seconds;
+	application.player_character.advance_idle_fidget(delta_seconds);
 	application.player_character.update_pose(application.idle_animation_time, application.walk_animation_time, application.walk_blend);
 }
 
@@ -390,6 +419,10 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	case GLFW_KEY_F: application.show_frame_rate = !application.show_frame_rate; break;
 	case GLFW_KEY_O: application.render_toggles.ambient_occlusion_enabled = !application.render_toggles.ambient_occlusion_enabled; break;
 	case GLFW_KEY_B: application.render_toggles.bloom_enabled = !application.render_toggles.bloom_enabled; break;
+	case GLFW_KEY_K:
+		// Character pixel grid cycles 2, 3, off
+		application.render_toggles.character_pixel_block = application.render_toggles.character_pixel_block == 2 ? 3 : (application.render_toggles.character_pixel_block == 3 ? 1 : 2);
+		break;
 	case GLFW_KEY_P: application.render_toggles.ps1_effects_enabled = !application.render_toggles.ps1_effects_enabled; break;
 	case GLFW_KEY_V: application.render_toggles.debug_view = (application.render_toggles.debug_view + 1) % 4; break;
 	default: break;
