@@ -5,6 +5,7 @@
 
 #include <core/resource_paths.h>
 #include <render/frame_pipeline.h>
+#include <render/text_overlay.h>
 #include <core/hash_noise.h>
 #include <render/texture_library.h>
 #include <world/world_definitions.h>
@@ -36,12 +37,14 @@ struct ApplicationState {
 
 	TextureLibrary texture_library;
 	FramePipeline frame_pipeline;
+	TextOverlay text_overlay;
 
 	float scripted_forward_input = 0.0f;
 	float scripted_turn_input = 0.0f;
 
 	// Toggles
 	RenderToggles render_toggles;
+	bool show_frame_rate = true;
 	int benchmark_exit_code = 0;
 
 	// Frame timing
@@ -95,6 +98,20 @@ void enter_world(int world_index)
 	const WorldDefinition &world = current_world();
 
 	std::cout << "Entered world " << world.world_name << std::endl;
+}
+
+void draw_overlay_text(int framebuffer_width, int framebuffer_height)
+{
+	TextOverlay &text_overlay = application.text_overlay;
+	text_overlay.begin_frame();
+	float pixel_scale = std::max(2.0f, framebuffer_height / 256.0f);
+	if (application.show_frame_rate) {
+		std::ostringstream overlay_text;
+		overlay_text << std::fixed << std::setprecision(1) << "FPS " << application.frames_per_second << "  " << application.frame_milliseconds << " MS";
+		overlay_text << "\nWORLD " << current_world().world_name;
+		text_overlay.add_text(overlay_text.str(), glm::vec2(10.0f, 10.0f), pixel_scale);
+	}
+	text_overlay.draw(framebuffer_width, framebuffer_height, glm::vec4(1.0f, 0.95f, 0.85f, 1.0f));
 }
 
 void self_test_check(bool condition, const std::string &description)
@@ -190,6 +207,7 @@ int main(int argument_count, char **argument_values)
 	application.texture_library.create_all_textures();
 	application.world_sequence = { make_test_ground_world() };
 	application.frame_pipeline.initialise(internal_width, internal_height);
+	application.text_overlay.initialise();
 
 	enter_world(0);
 
@@ -235,6 +253,7 @@ int main(int argument_count, char **argument_values)
 		int framebuffer_width = 0, framebuffer_height = 0;
 		glfwGetFramebufferSize(application.window, &framebuffer_width, &framebuffer_height);
 		application.frame_pipeline.render(frame_inputs, framebuffer_width, framebuffer_height);
+		draw_overlay_text(framebuffer_width, framebuffer_height);
 
 		if (self_test.enabled) run_self_test_step();
 		glfwSwapBuffers(application.window);
@@ -254,6 +273,7 @@ int main(int argument_count, char **argument_values)
 
 	application.texture_library.release_all();
 	application.frame_pipeline.release();
+	application.text_overlay.release();
 	glfwTerminate();
 	return application.benchmark_exit_code;
 }
@@ -265,6 +285,7 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	// While card is open, any key closes it and does nothing else, so a stray T does not turn tracing off
 	switch (key) {
 	case GLFW_KEY_ESCAPE: glfwSetWindowShouldClose(window, GL_TRUE); break;
+	case GLFW_KEY_F: application.show_frame_rate = !application.show_frame_rate; break;
 	case GLFW_KEY_O: application.render_toggles.ambient_occlusion_enabled = !application.render_toggles.ambient_occlusion_enabled; break;
 	case GLFW_KEY_B: application.render_toggles.bloom_enabled = !application.render_toggles.bloom_enabled; break;
 	case GLFW_KEY_P: application.render_toggles.ps1_effects_enabled = !application.render_toggles.ps1_effects_enabled; break;
