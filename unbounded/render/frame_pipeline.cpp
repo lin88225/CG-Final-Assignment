@@ -1,5 +1,6 @@
 #include "frame_pipeline.h"
 
+#include <character/skinned_character.h>
 #include <core/hash_noise.h>
 #include <core/resource_paths.h>
 #include <render/shader.h>
@@ -235,7 +236,9 @@ FramePipeline::SceneProgram FramePipeline::load_scene_program(const char *vertex
 void FramePipeline::load_programs()
 {
 	static_scene_program = load_scene_program("scene_static.vert", "scene.frag");
+	skinned_scene_program = load_scene_program("scene_skinned.vert", "scene.frag");
 	static_shadow_program = load_scene_program("shadow_static.vert", "shadow.frag");
+	skinned_shadow_program = load_scene_program("shadow_skinned.vert", "shadow.frag");
 	sky_program = load_program("fullscreen.vert", "sky.frag");
 	ssao_program = load_program("fullscreen.vert", "ssao.frag");
 	ssao_blur_program = load_program("fullscreen.vert", "ssao_blur.frag");
@@ -296,8 +299,7 @@ void FramePipeline::draw_world_geometry(const FrameInputs &frame_inputs, const S
 		box_mesh.upload(box_data);
 		ground_mesh.set_instances({ { glm::mat4(1.0f), glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) } });
 	}
-	// Box stands where player is until character model arrives
-	box_mesh.set_instances({ { frame_inputs.character_model_matrix, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) } });
+	box_mesh.set_instances({ { glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -3.0f)), glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) } });
 	if (!is_shadow_pass) {
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D, frame_inputs.textures->get(frame_inputs.world->ground_texture).gl_texture_id);
@@ -306,6 +308,30 @@ void FramePipeline::draw_world_geometry(const FrameInputs &frame_inputs, const S
 	ground_mesh.draw_instances();
 	if (!is_shadow_pass) glBindTexture(GL_TEXTURE_2D, frame_inputs.textures->get("plain").gl_texture_id);
 	box_mesh.draw_instances();
+}
+
+void FramePipeline::draw_character(const FrameInputs &frame_inputs, const SceneProgram &scene_program, bool is_shadow_pass)
+{
+	const SkinnedCharacter *character = frame_inputs.character;
+	if (!character || !character->is_loaded()) return;
+	const std::vector<glm::mat4> &joint_matrices = character->joint_matrices();
+	if (!joint_matrices.empty()) {
+		glUniformMatrix4fv(scene_program.joint_matrices, static_cast<GLsizei>(std::min<size_t>(joint_matrices.size(), 100)), GL_FALSE, glm::value_ptr(joint_matrices[0]));
+	}
+	glm::mat4 full_model_matrix = frame_inputs.character_model_matrix * character->normalisation_matrix();
+	glUniformMatrix4fv(scene_program.model_matrix, 1, GL_FALSE, glm::value_ptr(full_model_matrix));
+	for (const CharacterPrimitive &primitive : character->primitives()) {
+		if (!is_shadow_pass) {
+			glUniform3fv(scene_program.base_colour, 1, glm::value_ptr(primitive.base_colour));
+			glUniform1f(scene_program.emissive_strength, 0.0f);
+			glActiveTexture(GL_TEXTURE0);
+			GLuint texture_id = primitive.base_colour_texture_id ? primitive.base_colour_texture_id : frame_inputs.textures->get("plain").gl_texture_id;
+			glBindTexture(GL_TEXTURE_2D, texture_id);
+		}
+		glBindVertexArray(primitive.vertex_array_id);
+		glDrawElements(GL_TRIANGLES, primitive.index_count, GL_UNSIGNED_INT, nullptr);
+	}
+	glBindVertexArray(0);
 }
 
 int FramePipeline::incomplete_framebuffers()
@@ -325,6 +351,11 @@ void FramePipeline::render_shadow_cascade(const FrameInputs &frame_inputs, GLuin
 	glUniform1f(static_shadow_program.time_seconds, frame_inputs.time_seconds);
 	glUniform3fv(static_shadow_program.wind_direction, 1, glm::value_ptr(raster_wind));
 	draw_world_geometry(frame_inputs, static_shadow_program, true);
+	if (include_character) {
+		glUseProgram(skinned_shadow_program.program_id);
+		glUniformMatrix4fv(uniform_location(skinned_shadow_program.program_id, "light_view_projection"), 1, GL_FALSE, glm::value_ptr(cascade_view_projection));
+		draw_character(frame_inputs, skinned_shadow_program, true);
+	}
 }
 
 void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, int window_height)
@@ -365,7 +396,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	glEnable(GL_DEPTH_TEST);
 	glDepthMask(GL_TRUE);
 
-	for (const SceneProgram *scene_program : { &static_scene_program }) {
+	for (const SceneProgram *scene_program : { &static_scene_program, &skinned_scene_program }) {
 		glUseProgram(scene_program->program_id);
 		glUniformMatrix4fv(scene_program->view_projection, 1, GL_FALSE, glm::value_ptr(view_projection));
 		glUniformMatrix4fv(scene_program->view_matrix, 1, GL_FALSE, glm::value_ptr(frame_inputs.view_matrix));
@@ -389,7 +420,11 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		glActiveTexture(GL_TEXTURE2);
 		glBindTexture(GL_TEXTURE_2D, far_shadow_depth_texture);
 		glActiveTexture(GL_TEXTURE0);
-		draw_world_geometry(frame_inputs, *scene_program, false);
+		if (scene_program == &static_scene_program) {
+			draw_world_geometry(frame_inputs, *scene_program, false);
+		} else {
+			draw_character(frame_inputs, *scene_program, false);
+		}
 	}
 
 	// Depth copy for passes that draw into a framebuffer holding real depth buffer, so none samples a texture it is attached to

@@ -36,6 +36,7 @@ add_executable(tracing_unbounded
 	unbounded/render/texture_library.cpp
 	unbounded/render/frame_pipeline.cpp
 	unbounded/render/text_overlay.cpp
+	unbounded/character/skinned_character.cpp
 	unbounded/character/gltf_implementation.cpp
 	unbounded/core/third_person_camera.cpp
 )

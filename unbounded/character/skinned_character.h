@@ -1,0 +1,117 @@
+#ifndef SKINNED_CHARACTER_H
+#define SKINNED_CHARACTER_H
+
+#include <render/texture_library.h>
+
+#include <glad/gl.h>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace tinygltf { class Model; }
+
+// Local transform of one node as separate parts, so two clips can be blended
+struct NodePose {
+	glm::vec3 translation = glm::vec3(0.0f);
+	glm::quat rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+	glm::vec3 scale = glm::vec3(1.0f);
+};
+
+enum class KeyframeInterpolation { linear, step, cubic_spline };
+
+struct AnimationChannel {
+	int target_node = -1;
+	enum class TargetPath { translation, rotation, scale } target_path = TargetPath::translation;
+	KeyframeInterpolation interpolation = KeyframeInterpolation::linear;
+	std::vector<float> keyframe_times;
+	std::vector<glm::vec4> keyframe_values;
+};
+
+struct AnimationClip {
+	std::string clip_name;
+	float duration_seconds = 0.0f;
+	std::vector<AnimationChannel> channels;
+};
+
+struct CharacterVertex {
+	glm::vec3 position;
+	glm::vec3 normal;
+	glm::vec2 texture_coordinate;
+	glm::vec4 joint_indices;
+	glm::vec4 joint_weights;
+};
+
+struct CharacterPrimitive {
+	GLuint vertex_array_id = 0;
+	GLuint vertex_buffer_id = 0;
+	GLuint index_buffer_id = 0;
+	GLsizei index_count = 0;
+	glm::vec3 base_colour = glm::vec3(1.0f);
+	GLuint base_colour_texture_id = 0;
+	std::shared_ptr<CpuImage> base_colour_image;
+	// CPU copies so ray tracer can skin same mesh
+	std::vector<CharacterVertex> cpu_vertices;
+	std::vector<uint32_t> cpu_indices;
+};
+
+// glTF character with linear blend skinning, completes lab 4 skeleton in a general way
+class SkinnedCharacter {
+public:
+	bool load(const std::string &model_path, float target_height_metres);
+	void release();
+
+	// Blends idle and walk by walk_amount in [0, 1]
+	void update_pose(float idle_time_seconds, float walk_time_seconds, float walk_amount);
+
+	const std::vector<glm::mat4> &joint_matrices() const { return skinning_matrices; }
+	const std::vector<CharacterPrimitive> &primitives() const { return primitive_list; }
+	// Puts feet at y = 0, faces -z and scales to target height
+	const glm::mat4 &normalisation_matrix() const { return model_normalisation; }
+
+	float walk_clip_duration() const;
+	// Plays a clip once over current pose, used for pushing doors open
+	bool play_one_shot(const std::string &clip_name_part);
+	void advance_one_shot(float delta_seconds);
+	bool is_playing_one_shot() const { return one_shot_clip_index >= 0; }
+
+	size_t joint_count() const { return skin_joint_nodes.size(); }
+
+	bool is_loaded() const { return !primitive_list.empty(); }
+
+private:
+	void read_nodes(const tinygltf::Model &gltf_model);
+	void read_skin(const tinygltf::Model &gltf_model);
+	void read_clips(const tinygltf::Model &gltf_model);
+	void read_primitives(const tinygltf::Model &gltf_model);
+	void choose_clips();
+	void sample_clip(const AnimationClip &clip, float clip_time, std::vector<NodePose> &poses) const;
+	std::vector<NodePose> build_blended_pose(float idle_time_seconds, float walk_time_seconds, float walk_amount) const;
+	void compute_skinning_matrices(const std::vector<NodePose> &poses);
+	void compute_normalisation(float target_height_metres);
+
+	std::vector<NodePose> rest_poses;
+	std::vector<std::string> node_names;
+	std::vector<int> parent_of_node;
+	std::vector<int> root_nodes;
+	std::vector<int> skin_joint_nodes;
+	std::vector<glm::mat4> inverse_bind_matrices;
+	std::vector<AnimationClip> clips;
+	int idle_clip_index = -1;
+	int walk_clip_index = -1;
+	int root_motion_node = -1;
+	int one_shot_clip_index = -1;
+	float one_shot_time = 0.0f;
+
+	std::vector<CharacterPrimitive> primitive_list;
+	std::vector<glm::mat4> skinning_matrices;
+	std::vector<glm::mat4> global_node_transforms;
+	glm::mat4 model_normalisation = glm::mat4(1.0f);
+
+	// Where she faces in glTF space, found from toes, gives body space for fidgets
+	glm::vec3 model_forward_direction = glm::vec3(0.0f, 0.0f, 1.0f);
+};
+
+#endif

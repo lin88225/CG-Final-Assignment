@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <character/skinned_character.h>
 #include <core/resource_paths.h>
 #include <core/third_person_camera.h>
 #include <render/frame_pipeline.h>
@@ -41,6 +42,7 @@ struct ApplicationState {
 	TextureLibrary texture_library;
 	FramePipeline frame_pipeline;
 	TextOverlay text_overlay;
+	SkinnedCharacter player_character;
 	ThirdPersonCamera follow_camera;
 
 	// Player
@@ -48,6 +50,7 @@ struct ApplicationState {
 	float player_yaw = 0.0f;
 	float walk_blend = 0.0f;
 	float walk_animation_time = 0.0f;
+	float idle_animation_time = 0.0f;
 	float scripted_forward_input = 0.0f;
 	float scripted_turn_input = 0.0f;
 
@@ -178,6 +181,9 @@ void update_player(float delta_seconds)
 	application.walk_blend += (target_walk_blend - application.walk_blend) * std::min(1.0f, delta_seconds * 6.0f);
 	float ground_speed = step_length / std::max(delta_seconds, 1e-4f);
 	application.walk_animation_time += delta_seconds * std::clamp(ground_speed / 2.2f, 0.4f, 2.0f) * (forward_input < 0.0f ? -1.0f : 1.0f);
+
+	application.idle_animation_time += delta_seconds;
+	application.player_character.update_pose(application.idle_animation_time, application.walk_animation_time, application.walk_blend);
 }
 
 void draw_overlay_text(int framebuffer_width, int framebuffer_height)
@@ -294,6 +300,10 @@ int main(int argument_count, char **argument_values)
 	application.frame_pipeline.initialise(internal_width, internal_height);
 	application.text_overlay.initialise();
 
+	// Custom design area: put your own character at model/character.glb
+	std::string character_path = resource_exists("model/character.glb") ? resolve_resource_path("model/character.glb") : resolve_resource_path("model/bot/bot.gltf");
+	application.player_character.load(character_path, 1.4f);
+
 	enter_world(0);
 
 	double previous_time = glfwGetTime();
@@ -332,6 +342,7 @@ int main(int argument_count, char **argument_values)
 		FrameInputs frame_inputs;
 		frame_inputs.world = &current_world();
 		frame_inputs.textures = &application.texture_library;
+		frame_inputs.character = &application.player_character;
 		frame_inputs.character_model_matrix = character_model_matrix();
 		frame_inputs.view_matrix = view_matrix;
 		frame_inputs.projection_matrix = projection_matrix;
@@ -361,6 +372,7 @@ int main(int argument_count, char **argument_values)
 		glfwPollEvents();
 	}
 
+	application.player_character.release();
 	application.texture_library.release_all();
 	application.frame_pipeline.release();
 	application.text_overlay.release();
