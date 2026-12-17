@@ -197,6 +197,11 @@ void FramePipeline::create_targets()
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	depth_copy_framebuffer = create_framebuffer({}, depth_copy_texture);
+
+	for (int bloom_index = 0; bloom_index < 2; ++bloom_index) {
+		bloom_textures[bloom_index] = create_colour_texture(internal_width / 2, internal_height / 2, GL_RGBA16F, GL_RGBA, GL_LINEAR);
+		bloom_framebuffers[bloom_index] = create_framebuffer({ bloom_textures[bloom_index] }, 0);
+	}
 }
 
 FramePipeline::SceneProgram FramePipeline::load_scene_program(const char *vertex_file, const char *fragment_file)
@@ -235,6 +240,8 @@ void FramePipeline::load_programs()
 	ssao_program = load_program("fullscreen.vert", "ssao.frag");
 	ssao_blur_program = load_program("fullscreen.vert", "ssao_blur.frag");
 	composite_program = load_program("fullscreen.vert", "composite.frag");
+	bloom_bright_program = load_program("fullscreen.vert", "bloom_bright.frag");
+	bloom_blur_program = load_program("fullscreen.vert", "bloom_blur.frag");
 	final_output_program = load_program("fullscreen.vert", "final_output.frag");
 }
 
@@ -366,6 +373,8 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		set_uniform(scene_program->program_id, "far_cascade_enabled", far_cascade_enabled ? 1.0f : 0.0f);
 		glUniform1f(scene_program->time_seconds, frame_inputs.time_seconds);
 		glUniform3fv(scene_program->wind_direction, 1, glm::value_ptr(raster_wind));
+		glUniform2f(scene_program->snap_resolution, static_cast<float>(internal_width), static_cast<float>(internal_height));
+		glUniform1f(scene_program->vertex_snap_enabled, frame_inputs.toggles.ps1_effects_enabled && !traced_image_shown ? 1.0f : 0.0f);
 		glUniform3fv(scene_program->key_light_direction, 1, glm::value_ptr(world.key_light_direction));
 		glUniform3fv(scene_program->key_light_colour, 1, glm::value_ptr(world.key_light_colour));
 		glUniform3fv(scene_program->ambient_sky_colour, 1, glm::value_ptr(world.ambient_sky_colour));
@@ -420,6 +429,25 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	set_uniform(composite_program, "ambient_occlusion_strength", 1.6f);
 	draw_fullscreen();
 
+	// Pass 7: bloom at half resolution
+	glViewport(0, 0, internal_width / 2, internal_height / 2);
+	glBindFramebuffer(GL_FRAMEBUFFER, bloom_framebuffers[0]);
+	glUseProgram(bloom_bright_program);
+	bind_texture_unit(bloom_bright_program, "combined_texture", 0, combined_texture);
+	set_uniform(bloom_bright_program, "exposure", world.exposure);
+	set_uniform(bloom_bright_program, "bloom_threshold", 1.8f);
+	draw_fullscreen();
+	glUseProgram(bloom_blur_program);
+	for (int blur_iteration = 0; blur_iteration < 3; ++blur_iteration) {
+		for (int direction_index = 0; direction_index < 2; ++direction_index) {
+			int source_index = direction_index;
+			glBindFramebuffer(GL_FRAMEBUFFER, bloom_framebuffers[1 - source_index]);
+			bind_texture_unit(bloom_blur_program, "source_texture", 0, bloom_textures[source_index]);
+			set_uniform(bloom_blur_program, "blur_direction", direction_index == 0 ? glm::vec2(1.0f + blur_iteration, 0.0f) : glm::vec2(0.0f, 1.0f + blur_iteration));
+			draw_fullscreen();
+		}
+	}
+
 	// Pass 8: tone map and PS1 output at window size
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glViewport(0, 0, window_width, window_height);
@@ -432,9 +460,13 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	glViewport((window_width - picture_width) / 2, (window_height - picture_height) / 2, picture_width, picture_height);
 	glUseProgram(final_output_program);
 	bind_texture_unit(final_output_program, "combined_texture", 0, combined_texture);
+	bind_texture_unit(final_output_program, "bloom_texture", 1, bloom_textures[0]);
 	bind_texture_unit(final_output_program, "occlusion_texture", 2, occlusion_blurred_texture);
 	set_uniform(final_output_program, "internal_resolution", glm::vec2(internal_width, internal_height));
 	set_uniform(final_output_program, "exposure", world.exposure);
+	set_uniform(final_output_program, "bloom_strength", 0.4f);
+	set_uniform(final_output_program, "bloom_enabled", frame_inputs.toggles.bloom_enabled ? 1.0f : 0.0f);
+	set_uniform(final_output_program, "ps1_effects_enabled", frame_inputs.toggles.ps1_effects_enabled ? 1.0f : 0.0f);
 	set_uniform(final_output_program, "debug_view", frame_inputs.toggles.debug_view);
 	draw_fullscreen();
 	glActiveTexture(GL_TEXTURE0);

@@ -266,6 +266,8 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	switch (key) {
 	case GLFW_KEY_ESCAPE: glfwSetWindowShouldClose(window, GL_TRUE); break;
 	case GLFW_KEY_O: application.render_toggles.ambient_occlusion_enabled = !application.render_toggles.ambient_occlusion_enabled; break;
+	case GLFW_KEY_B: application.render_toggles.bloom_enabled = !application.render_toggles.bloom_enabled; break;
+	case GLFW_KEY_P: application.render_toggles.ps1_effects_enabled = !application.render_toggles.ps1_effects_enabled; break;
 	case GLFW_KEY_V: application.render_toggles.debug_view = (application.render_toggles.debug_view + 1) % 4; break;
 	default: break;
 	}

@@ -38,5 +38,10 @@ void main()
 	texture_coordinate = vertex_texture_coordinate;
 
 	vec4 clip_position = view_projection * placed_position;
+	// PS1 style vertex snap to low resolution pixel grid
+	if (vertex_snap_enabled > 0.5 && clip_position.w > 0.0) {
+		vec2 half_grid = snap_resolution * 0.5;
+		clip_position.xy = floor(clip_position.xy / clip_position.w * half_grid + 0.5) / half_grid * clip_position.w;
+	}
 	gl_Position = clip_position;
 }
