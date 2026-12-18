@@ -545,6 +545,41 @@ MeshData build_iron_fence_section(float section_length)
 	return fence_mesh;
 }
 
+MeshData build_flower_clump(uint32_t shape_seed, bool is_distant_version)
+{
+	MeshData clump_mesh;
+	SeededRandom shape_random(shape_seed);
+	glm::vec3 petal_colour(1.0f, 0.95f, 0.95f);
+	glm::vec3 stem_colour(0.12f, 0.2f, 0.08f);
+	for (int flower_index = 0; flower_index < 8; ++flower_index) {
+		glm::vec3 stem_base(shape_random.next_range(-0.55f, 0.55f), 0.0f, shape_random.next_range(-0.55f, 0.55f));
+		float stem_height = shape_random.next_range(0.35f, 0.6f);
+		glm::vec3 head_centre = stem_base + glm::vec3(shape_random.next_range(-0.05f, 0.05f), stem_height, shape_random.next_range(-0.05f, 0.05f));
+		add_double_sided_triangle(clump_mesh, stem_base + glm::vec3(-0.015f, 0.0f, 0.0f), stem_base + glm::vec3(0.015f, 0.0f, 0.0f), head_centre, stem_colour);
+		// Spider lily head: six petals that curl back in two segments, plus long upturned stamens
+		float head_rotation = shape_random.next_range(0.0f, full_turn_radians);
+		for (int petal_index = 0; petal_index < 6; ++petal_index) {
+			float petal_angle = head_rotation + full_turn_radians * petal_index / 6.0f;
+			glm::vec3 petal_direction(std::cos(petal_angle), 0.0f, std::sin(petal_angle));
+			glm::vec3 petal_side(-petal_direction.z, 0.0f, petal_direction.x);
+			glm::vec3 petal_middle = head_centre + petal_direction * 0.11f + glm::vec3(0.0f, 0.03f, 0.0f);
+			glm::vec3 petal_tip = head_centre + petal_direction * 0.17f + glm::vec3(0.0f, 0.1f, 0.0f);
+			glm::vec3 shade = petal_colour * shape_random.next_range(0.85f, 1.0f);
+			if (is_distant_version) {
+				// One flat triangle per petal is enough where a petal covers a pixel or two
+				add_double_sided_triangle(clump_mesh, head_centre - petal_side * 0.04f, head_centre + petal_side * 0.04f, petal_tip, shade);
+				continue;
+			}
+			add_double_sided_triangle(clump_mesh, head_centre - petal_side * 0.03f, head_centre + petal_side * 0.03f, petal_middle + petal_side * 0.035f, shade);
+			add_double_sided_triangle(clump_mesh, head_centre - petal_side * 0.03f, petal_middle + petal_side * 0.035f, petal_middle - petal_side * 0.035f, shade);
+			add_double_sided_triangle(clump_mesh, petal_middle - petal_side * 0.035f, petal_middle + petal_side * 0.035f, petal_tip, shade * 1.05f);
+			glm::vec3 stamen_tip = head_centre + glm::normalize(petal_direction + glm::vec3(0.0f, 1.4f, 0.0f)) * 0.24f;
+			add_double_sided_triangle(clump_mesh, head_centre - petal_side * 0.006f, head_centre + petal_side * 0.006f, stamen_tip, petal_colour);
+		}
+	}
+	return clump_mesh;
+}
+
 MeshData build_tall_stem_grass()
 {
 	MeshData grass_mesh;

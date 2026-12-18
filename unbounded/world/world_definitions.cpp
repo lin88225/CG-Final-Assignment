@@ -111,6 +111,17 @@ void PropCatalogue::build_all_props()
 	PropMaterial iron_material;
 	add_prop("iron_fence", prop_meshes::build_iron_fence_section(4.0f), iron_material);
 
+	PropMaterial flower_material;
+	flower_material.wind_sway = 0.35f;
+	// Moon shadows of petals are too small to see, skipping them halves shadow pass cost
+	flower_material.casts_shadow = false;
+	for (int variant_index = 0; variant_index < 2; ++variant_index) {
+		std::string clump_name = "flower_clump_" + std::to_string(variant_index);
+		add_prop(clump_name, prop_meshes::build_flower_clump(3000U + variant_index * 7U, false), flower_material);
+		// Same flower positions with flat single triangle petals, swapped in for chunks further out
+		add_prop(clump_name + "_distant", prop_meshes::build_flower_clump(3000U + variant_index * 7U, true), flower_material);
+		set_distant_variant(clump_name, clump_name + "_distant");
+	}
 	add_prop("frost_grass", prop_meshes::build_tall_stem_grass(), dry_plant_material);
 }
 
@@ -271,6 +282,52 @@ WorldDefinition make_snow_forest_world()
 	snow_world.door_spawn_distance = 50.0f;
 	return snow_world;
 }
+
+WorldDefinition make_flower_field_world()
+{
+	WorldDefinition flower_world;
+	flower_world.world_name = "flower field";
+	flower_world.base_seed = 3313U;
+	flower_world.sky_zenith_colour = glm::vec3(0.0f, 0.0f, 0.0f);
+	flower_world.sky_horizon_colour = glm::vec3(0.02f, 0.004f, 0.008f);
+	flower_world.fog_colour = glm::vec3(0.015f, 0.002f, 0.005f);
+	flower_world.fog_density = 0.055f;
+	// One moon ahead and high, only light in this world
+	flower_world.celestial_direction = glm::normalize(glm::vec3(0.1f, 0.13f, -1.0f));
+	// Pale, soft moon that reads as a disc without flooding frame with bloom
+	flower_world.celestial_colour = glm::vec3(0.95f, 0.88f, 1.15f);
+	flower_world.celestial_angular_radius = 0.06f;
+	flower_world.key_light_direction = glm::normalize(glm::vec3(0.1f, 0.4f, -1.0f));
+	flower_world.key_light_colour = glm::vec3(0.75f, 0.62f, 0.95f);
+	flower_world.ambient_sky_colour = glm::vec3(0.16f, 0.05f, 0.08f);
+	flower_world.ambient_ground_colour = glm::vec3(0.12f, 0.02f, 0.03f);
+	flower_world.exposure = 1.4f;
+	flower_world.ground_texture = "flower_soil";
+	flower_world.ground_uv_per_metre = 0.6f;
+	flower_world.ground_height_amplitude = 0.6f;
+	flower_world.ground_feature_size = 30.0f;
+
+	ScatterRule flower_rule;
+	flower_rule.prop_name = "flower_clump";
+	flower_rule.variant_count = 2;
+	flower_rule.count_per_chunk = 420.0f;
+	flower_rule.minimum_scale = 0.8f;
+	flower_rule.maximum_scale = 1.25f;
+	flower_rule.tint_low = glm::vec3(0.85f, 0.06f, 0.05f);
+	flower_rule.tint_high = glm::vec3(1.0f, 0.12f, 0.1f);
+	flower_world.scatter_rules.push_back(flower_rule);
+
+	flower_world.particle_style = ParticleStyle::petals;
+	flower_world.particle_colour = glm::vec3(0.9f, 0.08f, 0.06f);
+	flower_world.particle_count = 400;
+	flower_world.trail_style = TrailStyle::crushed_path;
+	flower_world.trail_colour = glm::vec3(0.15f, 0.05f, 0.06f);
+	flower_world.tracer_gather_radius = 18.0f;
+	// Dense flowers cost a lot of triangles, fog is thick so a smaller ring hides its edge
+	flower_world.chunk_ring_radius = 2;
+	flower_world.door_spawn_distance = 50.0f;
+	return flower_world;
+}
 }
 
 std::vector<WorldDefinition> build_world_sequence()
@@ -278,5 +335,6 @@ std::vector<WorldDefinition> build_world_sequence()
 	return {
 		make_desert_world(),
 		make_snow_forest_world(),
+		make_flower_field_world(),
 	};
 }

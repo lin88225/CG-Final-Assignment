@@ -45,6 +45,7 @@ namespace prop_meshes {
 	MeshData build_gravestone();
 	MeshData build_iron_fence_section(float section_length);
 
+	MeshData build_flower_clump(uint32_t shape_seed, bool is_distant_version);
 	MeshData build_tall_stem_grass();
 }
 
