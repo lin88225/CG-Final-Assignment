@@ -123,6 +123,17 @@ void FramePipeline::initialise(int new_internal_width, int new_internal_height)
 	create_targets();
 	load_programs();
 
+	// Unit quad on ground for trail marks
+	MeshData mark_quad;
+	mark_quad.vertices = {
+		{ glm::vec3(-0.5f, 0.0f, -0.5f), glm::vec3(0, 1, 0), glm::vec3(1.0f), glm::vec2(0.0f, 0.0f) },
+		{ glm::vec3(-0.5f, 0.0f, 0.5f), glm::vec3(0, 1, 0), glm::vec3(1.0f), glm::vec2(0.0f, 1.0f) },
+		{ glm::vec3(0.5f, 0.0f, 0.5f), glm::vec3(0, 1, 0), glm::vec3(1.0f), glm::vec2(1.0f, 1.0f) },
+		{ glm::vec3(0.5f, 0.0f, -0.5f), glm::vec3(0, 1, 0), glm::vec3(1.0f), glm::vec2(1.0f, 0.0f) },
+	};
+	mark_quad.indices = { 0, 1, 2, 0, 2, 3 };
+	trail_marks.upload(mark_quad);
+
 	// Hemisphere kernel, samples pulled toward centre so near contacts count more
 	SeededRandom kernel_random(4242U);
 	const int kernel_size = 24;
@@ -247,6 +258,7 @@ void FramePipeline::load_programs()
 	ssao_blur_program = load_program("fullscreen.vert", "ssao_blur.frag");
 	composite_program = load_program("fullscreen.vert", "composite.frag");
 	character_pixelate_program = load_program("fullscreen.vert", "character_pixelate.frag");
+	trail_program = load_program("trail.vert", "trail.frag");
 	particle_program = load_program("particles.vert", "particles.frag");
 	bloom_bright_program = load_program("fullscreen.vert", "bloom_bright.frag");
 	bloom_blur_program = load_program("fullscreen.vert", "bloom_blur.frag");
@@ -506,7 +518,14 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	glEnable(GL_DEPTH_TEST);
 	glDepthFunc(GL_LEQUAL);
 	glEnable(GL_BLEND);
-	glEnable(GL_BLEND);
+	glBlendFunc(GL_DST_COLOR, GL_ZERO);
+	glEnable(GL_POLYGON_OFFSET_FILL);
+	glPolygonOffset(-2.0f, -2.0f);
+	glUseProgram(trail_program);
+	set_uniform(trail_program, "view_projection", view_projection);
+	set_uniform(trail_program, "trail_style", static_cast<int>(frame_inputs.trail_style));
+	trail_marks.draw_instances();
+	glDisable(GL_POLYGON_OFFSET_FILL);
 
 	if (world.particle_style != ParticleStyle::none && world.particle_count > 0) {
 		glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);

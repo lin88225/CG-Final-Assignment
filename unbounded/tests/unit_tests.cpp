@@ -3,6 +3,7 @@
 
 #include <core/hash_noise.h>
 #include <core/third_person_camera.h>
+#include <world/trace_trail.h>
 #include <world/world_definitions.h>
 #include <world/procedural_meshes.h>
 #include <character/idle_fidget.h>
@@ -74,6 +75,24 @@ void test_hash_noise()
 	}
 	check(noise_in_range, "value noise stays in [0, 1] a million metres out");
 	check(largest_step < 0.05, "value noise has no jumps between 1 cm samples");
+}
+
+void test_trace_trail()
+{
+	TraceTrail trail;
+	trail.reset(TrailStyle::ripples, glm::vec3(1.0f));
+	for (int step_index = 0; step_index < 100; ++step_index) {
+		trail.record_step(glm::vec3(0.0f, 0.0f, -0.1f * step_index), 0.0f, 0.1f, step_index < 50 ? 1.0f : 1.4f);
+		trail.update(0.05f);
+	}
+	check(std::fabs(trail.total_distance_walked - 10.0f) < 1e-3f, "trail adds up walked distance");
+	check(trail.mark_count() >= 13 && trail.mark_count() <= 15, "ripple marks are about 0.7 m apart (" + std::to_string(trail.mark_count()) + " marks)");
+
+	// Origin shift moves marks with world
+	glm::vec4 before_shift = trail.marks_for_tracer().back();
+	trail.apply_origin_shift(glm::vec3(16.0f, 0.0f, -32.0f));
+	glm::vec4 after_shift = trail.marks_for_tracer().back();
+	check(std::fabs(after_shift.x - before_shift.x - 16.0f) < 1e-4f && std::fabs(after_shift.y - before_shift.y + 32.0f) < 1e-4f, "origin shift moves marks");
 }
 
 void test_camera_follows_player()
@@ -179,6 +198,7 @@ void test_world_sequence()
 int main()
 {
 	run_test("hash and noise are deterministic and smooth", test_hash_noise);
+	run_test("trace trail and water wakes", test_trace_trail);
 	run_test("third person camera", test_camera_follows_player);
 	run_test("idle fidgets", test_idle_fidgets);
 	run_test("world sequence data", test_world_sequence);

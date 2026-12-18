@@ -10,6 +10,7 @@
 #include <render/text_overlay.h>
 #include <core/hash_noise.h>
 #include <render/texture_library.h>
+#include <world/trace_trail.h>
 #include <world/world_definitions.h>
 #include <world/world_streamer.h>
 
@@ -48,6 +49,7 @@ struct ApplicationState {
 	TextOverlay text_overlay;
 	SkinnedCharacter player_character;
 	ThirdPersonCamera follow_camera;
+	TraceTrail trace_trail;
 
 	// Player
 	glm::vec3 player_position = glm::vec3(0.0f);
@@ -121,6 +123,7 @@ void enter_world(int world_index)
 	application.world_visit_count++;
 	const WorldDefinition &world = current_world();
 	application.world_streamer.begin_world(&world, application.world_visit_count, &application.prop_catalogue);
+	application.trace_trail.reset(world.trail_style, world.trail_colour);
 
 	application.player_position = glm::vec3(0.0f, application.world_streamer.ground_height_at(0.0f, 0.0f), 0.0f);
 	application.player_yaw = 0.0f;
@@ -137,6 +140,7 @@ void apply_origin_shift(glm::vec3 origin_shift)
 {
 	application.player_position += origin_shift;
 	application.follow_camera.apply_origin_shift(origin_shift);
+	application.trace_trail.apply_origin_shift(origin_shift);
 }
 
 glm::mat4 character_model_matrix()
@@ -199,6 +203,11 @@ void update_player(float delta_seconds)
 	glm::vec3 horizontal_step = proposed_position - previous_position;
 	horizontal_step.y = 0.0f;
 	float step_length = glm::length(horizontal_step);
+	if (step_length > 0.0f) {
+		// Marks sit on surface, so wading steps leave rings on water instead of under it
+		glm::vec3 mark_position = proposed_position;
+		application.trace_trail.record_step(mark_position, application.player_yaw, step_length, is_running ? 1.4f : 1.0f);
+	}
 
 	// Blend toward walk when moving, clip speed follows ground speed
 	float target_walk_blend = std::fabs(forward_input) > 0.01f ? 1.0f : 0.0f;
@@ -219,7 +228,7 @@ void draw_overlay_text(int framebuffer_width, int framebuffer_height)
 	if (application.show_frame_rate) {
 		std::ostringstream overlay_text;
 		overlay_text << std::fixed << std::setprecision(1) << "FPS " << application.frames_per_second << "  " << application.frame_milliseconds << " MS";
-		overlay_text << "\nWORLD " << current_world().world_name;
+		overlay_text << "\nWORLD " << current_world().world_name << "  WALKED " << static_cast<int>(application.trace_trail.total_distance_walked) << " M";
 		text_overlay.add_text(overlay_text.str(), glm::vec2(10.0f, 10.0f), pixel_scale);
 	}
 	text_overlay.draw(framebuffer_width, framebuffer_height, glm::vec4(1.0f, 0.95f, 0.85f, 1.0f));
@@ -362,11 +371,13 @@ int main(int argument_count, char **argument_values)
 		if (origin_shift != glm::vec3(0.0f)) {
 			apply_origin_shift(origin_shift);
 		}
+		application.trace_trail.update(delta_seconds);
 
 		application.seconds_since_orbit_input += delta_seconds;
 		application.follow_camera.update(application.player_position, application.player_yaw, delta_seconds, application.seconds_since_orbit_input > 1.5f);
 
 		application.world_streamer.upload_instances();
+		application.trace_trail.upload(application.frame_pipeline.trail_mark_mesh());
 
 		glm::mat4 view_matrix = application.follow_camera.view_matrix();
 		glm::mat4 projection_matrix = glm::perspective(glm::radians(field_of_view_degrees), static_cast<float>(internal_width) / internal_height, 0.1f, 300.0f);
@@ -378,6 +389,7 @@ int main(int argument_count, char **argument_values)
 		frame_inputs.textures = &application.texture_library;
 		frame_inputs.character = &application.player_character;
 		frame_inputs.character_model_matrix = character_model_matrix();
+		frame_inputs.trail_style = application.trace_trail.style;
 		frame_inputs.view_matrix = view_matrix;
 		frame_inputs.projection_matrix = projection_matrix;
 		frame_inputs.camera_position = application.follow_camera.eye_position;
