@@ -109,6 +109,10 @@ struct WorldDefinition {
 	glm::vec3 ambient_sky_colour;
 	glm::vec3 ambient_ground_colour;
 	float exposure = 1.0f;
+	// One local light (a lamp), black colour switches it off
+	glm::vec3 point_light_position = glm::vec3(0.0f);
+	glm::vec3 point_light_colour = glm::vec3(0.0f);
+	float point_light_range = 4.0f;
 
 	// Ground
 	std::string ground_texture = "plain";

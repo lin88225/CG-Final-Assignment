@@ -143,6 +143,12 @@ glm::vec3 WorldStreamer::clamp_to_walkable_area(glm::vec3 local_position) const
 	if (!active_world) {
 		return local_position;
 	}
+	if (!active_world->is_infinite) {
+		// House walls hold player inside room, door gap is handled by door logic
+		local_position.x = std::clamp(local_position.x, -1.65f, 1.65f);
+		local_position.z = std::clamp(local_position.z, -1.75f, 1.65f);
+		return local_position;
+	}
 	if (active_world->is_corridor) {
 		float side_limit = active_world->corridor_half_width - 0.45f;
 		float left_limit = -side_limit + active_world->corridor_left_ledge_width;
@@ -466,6 +472,22 @@ glm::vec3 WorldStreamer::push_out_of_props(glm::vec3 local_position, float body_
 {
 	if (!active_world || !catalogue) {
 		return local_position;
+	}
+	// Room furniture and buildings: push out of each grown rectangle along its shallowest side
+	// Rectangles are in absolute ground coordinates, so they stay put when origin moves
+	glm::dvec2 rectangle_origin = absolute_origin();
+	for (glm::vec4 rectangle : active_world->blocking_rectangles) {
+		rectangle -= glm::vec4(rectangle_origin.x, rectangle_origin.y, rectangle_origin.x, rectangle_origin.y);
+		float minimum_x = rectangle.x - body_radius, minimum_z = rectangle.y - body_radius;
+		float maximum_x = rectangle.z + body_radius, maximum_z = rectangle.w + body_radius;
+		if (local_position.x <= minimum_x || local_position.x >= maximum_x || local_position.z <= minimum_z || local_position.z >= maximum_z) continue;
+		float push_left = local_position.x - minimum_x, push_right = maximum_x - local_position.x;
+		float push_back = local_position.z - minimum_z, push_front = maximum_z - local_position.z;
+		float smallest_push = std::min(std::min(push_left, push_right), std::min(push_back, push_front));
+		if (smallest_push == push_left) local_position.x = minimum_x;
+		else if (smallest_push == push_right) local_position.x = maximum_x;
+		else if (smallest_push == push_back) local_position.z = minimum_z;
+		else local_position.z = maximum_z;
 	}
 	for (const auto &world_chunk : chunk_list) {
 		glm::vec3 chunk_offset = chunk_local_offset(*world_chunk);

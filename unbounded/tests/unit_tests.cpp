@@ -213,11 +213,12 @@ void test_idle_fidgets()
 void test_world_sequence()
 {
 	std::vector<WorldDefinition> world_sequence = build_world_sequence();
-	std::vector<std::string> expected_names = { "desert", "snow forest", "flower field" };
+	std::vector<std::string> expected_names = { "house", "desert", "snow forest", "flower field" };
 	check(world_sequence.size() == expected_names.size(), "every world is in sequence");
 	for (size_t world_index = 0; world_index < std::min(world_sequence.size(), expected_names.size()); ++world_index) {
 		check(world_sequence[world_index].world_name == expected_names[world_index], "world " + std::to_string(world_index) + " is " + expected_names[world_index]);
 	}
+	check(!world_sequence.front().is_infinite, "walk starts in closed house");
 
 	std::set<uint32_t> seen_seeds;
 	for (const WorldDefinition &world : world_sequence) {

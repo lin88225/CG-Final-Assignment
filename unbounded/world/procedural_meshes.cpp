@@ -608,6 +608,319 @@ const float door_height = 2.15f;
 const float window_z_start = 0.0f, window_z_end = 1.1f, window_bottom = 0.85f, window_top = 1.75f;
 }
 
+MeshData build_house_floor()
+{
+	MeshData floor_mesh;
+	add_box(floor_mesh, glm::vec3(0.0f, -0.1f, 0.0f), glm::vec3(room_half_size + 0.2f, 0.1f, room_half_size + 0.2f), glm::vec3(1.0f), 0.8f);
+	return floor_mesh;
+}
+
+MeshData build_house_walls()
+{
+	MeshData walls_mesh;
+	glm::vec3 wall_colour(1.0f);
+	float outer_extent = room_half_size + wall_half_thickness;
+	float wall_centre_height = room_height * 0.5f;
+	// Back wall with door opening
+	add_box(walls_mesh, glm::vec3(-(outer_extent + door_half_width) * 0.5f, wall_centre_height, -room_half_size), glm::vec3((outer_extent - door_half_width) * 0.5f, wall_centre_height, wall_half_thickness), wall_colour, 0.9f);
+	add_box(walls_mesh, glm::vec3((outer_extent + door_half_width) * 0.5f, wall_centre_height, -room_half_size), glm::vec3((outer_extent - door_half_width) * 0.5f, wall_centre_height, wall_half_thickness), wall_colour, 0.9f);
+	add_box(walls_mesh, glm::vec3(0.0f, (door_height + room_height) * 0.5f, -room_half_size), glm::vec3(door_half_width, (room_height - door_height) * 0.5f, wall_half_thickness), wall_colour, 0.9f);
+	// Front and right walls solid
+	add_box(walls_mesh, glm::vec3(0.0f, wall_centre_height, room_half_size), glm::vec3(outer_extent, wall_centre_height, wall_half_thickness), wall_colour, 0.9f);
+	add_box(walls_mesh, glm::vec3(room_half_size, wall_centre_height, 0.0f), glm::vec3(wall_half_thickness, wall_centre_height, outer_extent), wall_colour, 0.9f);
+	// Left wall built round window opening
+	add_box(walls_mesh, glm::vec3(-room_half_size, wall_centre_height, (-outer_extent + window_z_start) * 0.5f), glm::vec3(wall_half_thickness, wall_centre_height, (window_z_start + outer_extent) * 0.5f), wall_colour, 0.9f);
+	add_box(walls_mesh, glm::vec3(-room_half_size, wall_centre_height, (window_z_end + outer_extent) * 0.5f), glm::vec3(wall_half_thickness, wall_centre_height, (outer_extent - window_z_end) * 0.5f), wall_colour, 0.9f);
+	add_box(walls_mesh, glm::vec3(-room_half_size, window_bottom * 0.5f, (window_z_start + window_z_end) * 0.5f), glm::vec3(wall_half_thickness, window_bottom * 0.5f, (window_z_end - window_z_start) * 0.5f), wall_colour, 0.9f);
+	add_box(walls_mesh, glm::vec3(-room_half_size, (window_top + room_height) * 0.5f, (window_z_start + window_z_end) * 0.5f), glm::vec3(wall_half_thickness, (room_height - window_top) * 0.5f, (window_z_end - window_z_start) * 0.5f), wall_colour, 0.9f);
+	return walls_mesh;
+}
+
+MeshData build_house_ceiling()
+{
+	MeshData ceiling_mesh;
+	add_box(ceiling_mesh, glm::vec3(0.0f, room_height + 0.1f, 0.0f), glm::vec3(room_half_size + 0.2f, 0.1f, room_half_size + 0.2f), glm::vec3(0.55f, 0.52f, 0.5f), 1.0f);
+	// Coving strip round top of front and right walls
+	add_box(ceiling_mesh, glm::vec3(0.0f, room_height - 0.04f, room_half_size - 0.12f), glm::vec3(room_half_size - 0.1f, 0.04f, 0.03f), glm::vec3(0.98f, 0.96f, 0.94f), 1.0f);
+	add_box(ceiling_mesh, glm::vec3(room_half_size - 0.12f, room_height - 0.04f, 0.0f), glm::vec3(0.03f, 0.04f, room_half_size - 0.1f), glm::vec3(0.98f, 0.96f, 0.94f), 1.0f);
+	return ceiling_mesh;
+}
+
+// Layout: back left desk with 90s PC beside door, back right bed, right wall dresser and mirror,
+// front wall wardrobe, low bookshelf and laundry basket, window with radiator on left wall
+MeshData build_house_furniture()
+{
+	MeshData furniture_mesh;
+	glm::vec3 wood_colour(0.56f, 0.38f, 0.27f);
+	glm::vec3 dark_wood_colour(0.4f, 0.27f, 0.2f);
+	glm::vec3 painted_white(0.93f, 0.91f, 0.88f);
+	glm::vec3 handle_colour(0.82f, 0.7f, 0.42f);
+	glm::vec3 computer_beige(0.86f, 0.82f, 0.72f);
+	glm::vec3 computer_shadow(0.7f, 0.67f, 0.58f);
+	glm::vec3 slot_dark(0.18f, 0.17f, 0.16f);
+	const float inner_wall = room_half_size - wall_half_thickness;
+	auto add_knob = [&](glm::vec3 knob_position, glm::vec3 facing_direction) {
+		add_oriented_prism(furniture_mesh, knob_position, knob_position + facing_direction * 0.03f, 6, 0.018f, 0.022f, handle_colour, 1.0f);
+	};
+
+	// Skirting boards
+	add_box(furniture_mesh, glm::vec3(0.0f, 0.06f, inner_wall - 0.02f), glm::vec3(inner_wall, 0.06f, 0.02f), painted_white, 1.0f);
+	add_box(furniture_mesh, glm::vec3(inner_wall - 0.02f, 0.06f, 0.0f), glm::vec3(0.02f, 0.06f, inner_wall), painted_white, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-(inner_wall + 0.67f) * 0.5f, 0.06f, -inner_wall + 0.02f), glm::vec3((inner_wall - 0.67f) * 0.5f, 0.06f, 0.02f), painted_white, 1.0f);
+	add_box(furniture_mesh, glm::vec3((inner_wall + 0.67f) * 0.5f, 0.06f, -inner_wall + 0.02f), glm::vec3((inner_wall - 0.67f) * 0.5f, 0.06f, 0.02f), painted_white, 1.0f);
+
+	// Desk against back wall left of door, four legs and a back rail
+	add_box(furniture_mesh, glm::vec3(-1.32f, 0.74f, -1.62f), glm::vec3(0.56f, 0.025f, 0.27f), wood_colour, 1.0f);
+	for (float leg_x : { -1.84f, -0.8f }) {
+		for (float leg_z : { -1.85f, -1.39f }) {
+			add_box(furniture_mesh, glm::vec3(leg_x, 0.36f, leg_z), glm::vec3(0.025f, 0.36f, 0.025f), dark_wood_colour, 1.0f);
+		}
+	}
+	add_box(furniture_mesh, glm::vec3(-1.32f, 0.55f, -1.86f), glm::vec3(0.5f, 0.1f, 0.015f), wood_colour * 0.9f, 1.0f);
+
+	// 90s PC: flat desktop case with drive bays, CRT on top with deep back, beige keyboard and mouse
+	add_box(furniture_mesh, glm::vec3(-1.32f, 0.84f, -1.66f), glm::vec3(0.24f, 0.075f, 0.2f), computer_beige, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.32f, 0.84f, -1.457f), glm::vec3(0.235f, 0.07f, 0.004f), computer_shadow, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.42f, 0.875f, -1.452f), glm::vec3(0.08f, 0.012f, 0.003f), slot_dark, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.42f, 0.84f, -1.452f), glm::vec3(0.08f, 0.012f, 0.003f), computer_beige * 0.95f, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.42f, 0.84f, -1.448f), glm::vec3(0.05f, 0.003f, 0.002f), slot_dark, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.15f, 0.82f, -1.452f), glm::vec3(0.02f, 0.02f, 0.004f), computer_beige * 0.9f, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.21f, 0.82f, -1.451f), glm::vec3(0.006f, 0.006f, 0.003f), glm::vec3(0.3f, 1.0f, 0.4f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.21f, 0.80f, -1.451f), glm::vec3(0.006f, 0.006f, 0.003f), glm::vec3(1.0f, 0.65f, 0.2f), 1.0f);
+	add_prism(furniture_mesh, glm::vec3(-1.32f, 0.915f, -1.68f), 8, 0.1f, 0.06f, 0.035f, computer_beige, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.32f, 1.18f, -1.6f), glm::vec3(0.2f, 0.17f, 0.04f), computer_beige, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.32f, 1.16f, -1.74f), glm::vec3(0.16f, 0.13f, 0.1f), computer_shadow, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.32f, 1.14f, -1.84f), glm::vec3(0.1f, 0.08f, 0.02f), computer_shadow * 0.95f, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.2f, 1.015f, -1.558f), glm::vec3(0.012f, 0.008f, 0.004f), computer_beige * 0.85f, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.495f, 1.3f, -1.555f), glm::vec3(0.035f, 0.035f, 0.002f), glm::vec3(0.98f, 0.92f, 0.45f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.3f, 0.78f, -1.44f), glm::vec3(0.22f, 0.015f, 0.075f), computer_beige, 1.0f);
+	for (int key_row = 0; key_row < 4; ++key_row) {
+		add_box(furniture_mesh, glm::vec3(-1.32f, 0.797f, -1.495f + key_row * 0.035f), glm::vec3(0.18f, 0.004f, 0.012f), computer_shadow, 1.0f);
+	}
+	add_box(furniture_mesh, glm::vec3(-1.11f, 0.797f, -1.44f), glm::vec3(0.025f, 0.004f, 0.05f), computer_shadow, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-0.94f, 0.767f, -1.46f), glm::vec3(0.09f, 0.003f, 0.08f), glm::vec3(0.3f, 0.36f, 0.55f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(-0.94f, 0.783f, -1.46f), glm::vec3(0.028f, 0.014f, 0.045f), computer_beige, 1.0f);
+	add_oriented_prism(furniture_mesh, glm::vec3(-0.94f, 0.785f, -1.505f), glm::vec3(-1.08f, 0.77f, -1.62f), 3, 0.004f, 0.004f, computer_shadow * 0.7f, 1.0f);
+	for (float speaker_x : { -1.72f, -0.92f }) {
+		add_box(furniture_mesh, glm::vec3(speaker_x, 0.86f, -1.7f), glm::vec3(0.05f, 0.095f, 0.06f), computer_beige, 1.0f);
+		add_oriented_prism(furniture_mesh, glm::vec3(speaker_x, 0.84f, -1.64f), glm::vec3(speaker_x, 0.84f, -1.637f), 8, 0.032f, 0.032f, slot_dark, 1.0f);
+	}
+	// Floppy disks and a mug of tea
+	for (int disk_index = 0; disk_index < 3; ++disk_index) {
+		glm::vec3 disk_colour = disk_index == 0 ? glm::vec3(0.25f, 0.28f, 0.35f) : (disk_index == 1 ? glm::vec3(0.75f, 0.35f, 0.35f) : glm::vec3(0.3f, 0.3f, 0.3f));
+		add_box(furniture_mesh, glm::vec3(-1.74f, 0.77f + disk_index * 0.006f, -1.45f + disk_index * 0.01f), glm::vec3(0.045f, 0.003f, 0.045f), disk_colour, 1.0f);
+	}
+	add_prism(furniture_mesh, glm::vec3(-0.82f, 0.765f, -1.42f), 8, 0.04f, 0.04f, 0.09f, glm::vec3(0.75f, 0.85f, 0.9f), 1.0f);
+	// Desk lamp arm, shade is separate emissive mesh
+	add_prism(furniture_mesh, glm::vec3(-0.88f, 0.765f, -1.78f), 8, 0.06f, 0.05f, 0.02f, glm::vec3(0.3f), 1.0f);
+	add_oriented_prism(furniture_mesh, glm::vec3(-0.88f, 0.78f, -1.78f), glm::vec3(-0.9f, 1.12f, -1.74f), 4, 0.01f, 0.01f, glm::vec3(0.3f), 1.0f);
+	add_oriented_prism(furniture_mesh, glm::vec3(-0.9f, 1.12f, -1.74f), glm::vec3(-0.95f, 1.13f, -1.62f), 4, 0.01f, 0.01f, glm::vec3(0.3f), 1.0f);
+
+	// Chair pulled up to desk, back toward room
+	glm::vec3 chair_colour(0.6f, 0.44f, 0.34f);
+	add_box(furniture_mesh, glm::vec3(-1.32f, 0.45f, -1.05f), glm::vec3(0.2f, 0.025f, 0.19f), chair_colour, 1.0f);
+	for (float leg_x : { -1.49f, -1.15f }) {
+		for (float leg_z : { -1.21f, -0.89f }) {
+			add_box(furniture_mesh, glm::vec3(leg_x, 0.22f, leg_z), glm::vec3(0.02f, 0.22f, 0.02f), dark_wood_colour, 1.0f);
+		}
+		add_box(furniture_mesh, glm::vec3(leg_x, 0.7f, -0.87f), glm::vec3(0.02f, 0.25f, 0.02f), dark_wood_colour, 1.0f);
+	}
+	add_box(furniture_mesh, glm::vec3(-1.32f, 0.82f, -0.87f), glm::vec3(0.18f, 0.08f, 0.015f), chair_colour, 1.0f);
+
+	// Shelf and posters above desk
+	add_box(furniture_mesh, glm::vec3(-1.4f, 1.5f, -1.8f), glm::vec3(0.42f, 0.02f, 0.09f), wood_colour, 1.0f);
+	SeededRandom book_random(55U);
+	for (float book_x = -1.78f; book_x < -1.25f; book_x += book_random.next_range(0.06f, 0.09f)) {
+		float book_height = book_random.next_range(0.15f, 0.24f);
+		glm::vec3 book_colour = glm::mix(glm::vec3(0.45f, 0.4f, 0.38f), glm::vec3(book_random.next_range(0.5f, 0.95f), book_random.next_range(0.4f, 0.8f), book_random.next_range(0.4f, 0.85f)), 0.6f);
+		add_box(furniture_mesh, glm::vec3(book_x, 1.52f + book_height * 0.5f, -1.8f), glm::vec3(0.025f, book_height * 0.5f, 0.07f), book_colour, 1.0f);
+	}
+	add_prism(furniture_mesh, glm::vec3(-1.1f, 1.52f, -1.8f), 8, 0.04f, 0.05f, 0.08f, glm::vec3(0.82f, 0.5f, 0.4f), 1.0f);
+	add_prism(furniture_mesh, glm::vec3(-1.1f, 1.6f, -1.8f), 6, 0.06f, 0.0f, 0.1f, glm::vec3(0.4f, 0.6f, 0.4f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.55f, 1.95f, -1.895f), glm::vec3(0.22f, 0.28f, 0.004f), glm::vec3(0.86f, 0.8f, 0.68f), 1.0f);
+	add_oriented_prism(furniture_mesh, glm::vec3(-1.55f, 2.03f, -1.89f), glm::vec3(-1.55f, 2.03f, -1.886f), 12, 0.11f, 0.11f, glm::vec3(0.92f, 0.55f, 0.45f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.55f, 1.8f, -1.888f), glm::vec3(0.16f, 0.05f, 0.002f), glm::vec3(0.55f, 0.65f, 0.6f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.05f, 1.9f, -1.89f), glm::vec3(0.14f, 0.18f, 0.012f), dark_wood_colour, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.05f, 1.9f, -1.876f), glm::vec3(0.11f, 0.14f, 0.004f), glm::vec3(0.75f, 0.82f, 0.88f), 1.0f);
+
+	// Coat hook with tote bag between door and bed
+	add_oriented_prism(furniture_mesh, glm::vec3(0.84f, 1.6f, -1.89f), glm::vec3(0.84f, 1.64f, -1.8f), 5, 0.012f, 0.012f, handle_colour, 1.0f);
+	add_box(furniture_mesh, glm::vec3(0.84f, 1.36f, -1.84f), glm::vec3(0.09f, 0.17f, 0.025f), glm::vec3(0.88f, 0.82f, 0.7f), 1.0f);
+
+	// Single bed in back right corner: legs, frame, headboard, mattress, duvet, pillow, plush rabbit
+	for (float leg_x : { 1.0f, 1.86f }) {
+		for (float leg_z : { -1.84f, 0.0f }) {
+			add_prism(furniture_mesh, glm::vec3(leg_x, 0.0f, leg_z), 6, 0.04f, 0.035f, 0.18f, dark_wood_colour, 1.0f);
+		}
+	}
+	add_box(furniture_mesh, glm::vec3(1.43f, 0.25f, -0.92f), glm::vec3(0.47f, 0.07f, 0.98f), wood_colour, 1.0f);
+	add_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.86f), glm::vec3(0.47f, 0.28f, 0.035f), wood_colour, 1.0f);
+	add_box(furniture_mesh, glm::vec3(1.43f, 0.42f, -0.92f), glm::vec3(0.44f, 0.1f, 0.93f), glm::vec3(0.94f, 0.92f, 0.96f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(1.43f, 0.55f, -0.5f), glm::vec3(0.46f, 0.04f, 0.55f), glm::vec3(0.62f, 0.68f, 0.78f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.08f), glm::vec3(0.46f, 0.05f, 0.07f), glm::vec3(0.96f, 0.95f, 0.98f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.6f), glm::vec3(0.32f, 0.08f, 0.17f), glm::vec3(0.98f, 0.97f, 0.96f), 1.0f);
+	glm::vec3 plush_colour(0.93f, 0.88f, 0.8f);
+	add_prism(furniture_mesh, glm::vec3(1.15f, 0.6f, -1.4f), 8, 0.08f, 0.065f, 0.12f, plush_colour, 1.0f);
+	add_prism(furniture_mesh, glm::vec3(1.15f, 0.72f, -1.4f), 8, 0.07f, 0.055f, 0.09f, plush_colour, 1.0f);
+	add_oriented_prism(furniture_mesh, glm::vec3(1.12f, 0.8f, -1.41f), glm::vec3(1.09f, 0.94f, -1.43f), 5, 0.016f, 0.011f, plush_colour, 1.0f);
+	add_oriented_prism(furniture_mesh, glm::vec3(1.18f, 0.8f, -1.41f), glm::vec3(1.21f, 0.94f, -1.43f), 5, 0.016f, 0.011f, plush_colour, 1.0f);
+	for (float slipper_x : { 0.72f, 0.84f }) {
+		add_box(furniture_mesh, glm::vec3(slipper_x, 0.03f, 0.25f), glm::vec3(0.045f, 0.03f, 0.11f), glm::vec3(0.85f, 0.7f, 0.72f), 1.0f);
+	}
+	// Clock on back wall above bed, shelf on right wall above bed
+	add_oriented_prism(furniture_mesh, glm::vec3(1.43f, 1.75f, -1.9f), glm::vec3(1.43f, 1.75f, -1.86f), 12, 0.13f, 0.13f, glm::vec3(0.96f, 0.95f, 0.92f), 1.0f);
+	add_oriented_prism(furniture_mesh, glm::vec3(1.43f, 1.75f, -1.86f), glm::vec3(1.43f, 1.75f, -1.855f), 12, 0.11f, 0.11f, glm::vec3(0.98f, 0.98f, 0.97f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(1.43f, 1.79f, -1.85f), glm::vec3(0.006f, 0.045f, 0.003f), glm::vec3(0.2f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(1.46f, 1.75f, -1.85f), glm::vec3(0.03f, 0.006f, 0.003f), glm::vec3(0.2f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(1.8f, 1.35f, -0.9f), glm::vec3(0.1f, 0.02f, 0.4f), wood_colour, 1.0f);
+	add_prism(furniture_mesh, glm::vec3(1.8f, 1.37f, -1.15f), 8, 0.05f, 0.06f, 0.08f, glm::vec3(0.82f, 0.5f, 0.4f), 1.0f);
+	add_prism(furniture_mesh, glm::vec3(1.8f, 1.45f, -1.15f), 6, 0.06f, 0.0f, 0.1f, glm::vec3(0.4f, 0.6f, 0.4f), 1.0f);
+	add_prism(furniture_mesh, glm::vec3(1.8f, 1.37f, -0.8f), 8, 0.03f, 0.03f, 0.07f, glm::vec3(0.95f, 0.92f, 0.85f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(1.8f, 1.42f, -0.6f), glm::vec3(0.015f, 0.05f, 0.05f), glm::vec3(0.7f, 0.78f, 0.86f), 1.0f);
+
+	// Dresser on right wall with four drawers, mirror frame above, things on top
+	glm::vec3 dresser_colour(0.9f, 0.86f, 0.8f);
+	add_box(furniture_mesh, glm::vec3(1.7f, 0.42f, 0.9f), glm::vec3(0.2f, 0.37f, 0.45f), dresser_colour, 1.0f);
+	add_box(furniture_mesh, glm::vec3(1.68f, 0.8f, 0.9f), glm::vec3(0.23f, 0.02f, 0.48f), wood_colour, 1.0f);
+	for (int drawer_row = 0; drawer_row < 2; ++drawer_row) {
+		for (int drawer_column = 0; drawer_column < 2; ++drawer_column) {
+			float drawer_y = 0.24f + drawer_row * 0.34f;
+			float drawer_z = 0.69f + drawer_column * 0.42f;
+			add_box(furniture_mesh, glm::vec3(1.495f, drawer_y, drawer_z), glm::vec3(0.01f, 0.15f, 0.19f), dresser_colour * 1.04f, 1.0f);
+			add_knob(glm::vec3(1.49f, drawer_y, drawer_z), glm::vec3(-1.0f, 0.0f, 0.0f));
+		}
+	}
+	add_box(furniture_mesh, glm::vec3(1.89f, 1.35f, 0.9f), glm::vec3(0.012f, 0.38f, 0.32f), wood_colour, 1.0f);
+	add_prism(furniture_mesh, glm::vec3(1.72f, 0.82f, 0.6f), 10, 0.08f, 0.07f, 0.05f, glm::vec3(0.75f, 0.82f, 0.8f), 1.0f);
+	add_prism(furniture_mesh, glm::vec3(1.74f, 0.82f, 1.2f), 6, 0.025f, 0.025f, 0.11f, glm::vec3(0.88f, 0.75f, 0.85f), 1.0f);
+
+	// Plant in front right corner
+	glm::vec3 plant_centre(1.65f, 0.0f, 1.65f);
+	add_prism(furniture_mesh, plant_centre, 10, 0.14f, 0.18f, 0.3f, glm::vec3(0.82f, 0.5f, 0.4f), 1.0f);
+	add_prism(furniture_mesh, plant_centre + glm::vec3(0.0f, 0.3f, 0.0f), 10, 0.2f, 0.2f, 0.04f, glm::vec3(0.76f, 0.45f, 0.36f), 1.0f);
+	SeededRandom leaf_random(66U);
+	for (int leaf_index = 0; leaf_index < 10; ++leaf_index) {
+		float leaf_angle = full_turn_radians * leaf_index / 10.0f + leaf_random.next_range(-0.2f, 0.2f);
+		glm::vec3 leaf_direction(std::cos(leaf_angle), 0.0f, std::sin(leaf_angle));
+		glm::vec3 leaf_side(-leaf_direction.z, 0.0f, leaf_direction.x);
+		glm::vec3 leaf_base = plant_centre + glm::vec3(0.0f, 0.33f, 0.0f);
+		float leaf_reach = leaf_random.next_range(0.2f, 0.35f);
+		glm::vec3 leaf_bend = leaf_base + leaf_direction * leaf_reach * 0.5f + glm::vec3(0.0f, leaf_random.next_range(0.3f, 0.45f), 0.0f);
+		glm::vec3 leaf_tip = leaf_base + leaf_direction * leaf_reach + glm::vec3(0.0f, leaf_random.next_range(0.15f, 0.3f), 0.0f);
+		glm::vec3 leaf_colour = glm::vec3(0.36f, 0.58f, 0.36f) * leaf_random.next_range(0.85f, 1.1f);
+		add_double_sided_triangle(furniture_mesh, leaf_base - leaf_side * 0.03f, leaf_base + leaf_side * 0.03f, leaf_bend + leaf_side * 0.06f, leaf_colour);
+		add_double_sided_triangle(furniture_mesh, leaf_base - leaf_side * 0.03f, leaf_bend + leaf_side * 0.06f, leaf_bend - leaf_side * 0.06f, leaf_colour);
+		add_double_sided_triangle(furniture_mesh, leaf_bend - leaf_side * 0.06f, leaf_bend + leaf_side * 0.06f, leaf_tip, leaf_colour * 1.1f);
+	}
+
+	// Wardrobe on front wall, doors face into room
+	glm::vec3 wardrobe_colour(0.72f, 0.6f, 0.5f);
+	add_box(furniture_mesh, glm::vec3(-1.35f, 1.02f, 1.65f), glm::vec3(0.55f, 0.95f, 0.25f), wardrobe_colour, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.35f, 2.0f, 1.65f), glm::vec3(0.58f, 0.035f, 0.27f), wardrobe_colour * 0.9f, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.35f, 0.05f, 1.65f), glm::vec3(0.52f, 0.05f, 0.23f), dark_wood_colour, 1.0f);
+	for (float door_x : { -1.62f, -1.08f }) {
+		add_box(furniture_mesh, glm::vec3(door_x, 1.15f, 1.395f), glm::vec3(0.26f, 0.75f, 0.01f), wardrobe_colour * 1.06f, 1.0f);
+		add_box(furniture_mesh, glm::vec3(door_x, 1.15f, 1.385f), glm::vec3(0.2f, 0.65f, 0.005f), wardrobe_colour * 0.98f, 1.0f);
+	}
+	add_knob(glm::vec3(-1.41f, 1.1f, 1.38f), glm::vec3(0.0f, 0.0f, -1.0f));
+	add_knob(glm::vec3(-1.29f, 1.1f, 1.38f), glm::vec3(0.0f, 0.0f, -1.0f));
+	add_box(furniture_mesh, glm::vec3(-1.35f, 0.24f, 1.395f), glm::vec3(0.52f, 0.12f, 0.01f), wardrobe_colour * 1.04f, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.35f, 0.24f, 1.38f), glm::vec3(0.1f, 0.015f, 0.01f), handle_colour, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.55f, 2.16f, 1.68f), glm::vec3(0.2f, 0.12f, 0.18f), glm::vec3(0.78f, 0.66f, 0.5f), 1.0f);
+
+	// Low bookshelf in middle of front wall, laundry basket beside it
+	add_box(furniture_mesh, glm::vec3(0.0f, 0.55f, 1.88f), glm::vec3(0.5f, 0.55f, 0.02f), dark_wood_colour, 1.0f);
+	for (float panel_x : { -0.49f, 0.49f }) {
+		add_box(furniture_mesh, glm::vec3(panel_x, 0.55f, 1.78f), glm::vec3(0.02f, 0.55f, 0.11f), wood_colour, 1.0f);
+	}
+	for (float shelf_height : { 0.04f, 0.5f, 1.08f }) {
+		add_box(furniture_mesh, glm::vec3(0.0f, shelf_height, 1.78f), glm::vec3(0.48f, 0.02f, 0.11f), wood_colour, 1.0f);
+		if (shelf_height > 1.0f) continue;
+		for (float book_x = -0.44f; book_x < 0.42f; book_x += book_random.next_range(0.06f, 0.1f)) {
+			float book_height = book_random.next_range(0.2f, 0.34f);
+			glm::vec3 book_colour = glm::mix(glm::vec3(0.45f, 0.4f, 0.38f), glm::vec3(book_random.next_range(0.5f, 0.95f), book_random.next_range(0.4f, 0.8f), book_random.next_range(0.4f, 0.85f)), 0.6f);
+			add_box(furniture_mesh, glm::vec3(book_x, shelf_height + 0.02f + book_height * 0.5f, 1.76f), glm::vec3(0.025f, book_height * 0.5f, 0.08f), book_colour, 1.0f);
+		}
+	}
+	add_prism(furniture_mesh, glm::vec3(0.0f, 1.1f, 1.78f), 8, 0.05f, 0.06f, 0.1f, glm::vec3(0.6f, 0.7f, 0.75f), 1.0f);
+	add_prism(furniture_mesh, glm::vec3(0.85f, 0.0f, 1.65f), 10, 0.16f, 0.2f, 0.4f, glm::vec3(0.78f, 0.7f, 0.55f), 1.0f);
+	add_prism(furniture_mesh, glm::vec3(0.85f, 0.4f, 1.65f), 10, 0.19f, 0.11f, 0.07f, glm::vec3(0.62f, 0.66f, 0.74f), 1.0f);
+
+	// Window frame, sill with cactus, cross bars, rail, curtains, radiator, floor cushion
+	add_box(furniture_mesh, glm::vec3(-1.86f, window_bottom - 0.02f, 0.55f), glm::vec3(0.08f, 0.03f, 0.68f), painted_white, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.94f, window_top, 0.55f), glm::vec3(0.04f, 0.04f, 0.62f), painted_white, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.94f, (window_bottom + window_top) * 0.5f, window_z_start), glm::vec3(0.04f, 0.49f, 0.04f), painted_white, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.94f, (window_bottom + window_top) * 0.5f, window_z_end), glm::vec3(0.04f, 0.49f, 0.04f), painted_white, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.94f, (window_bottom + window_top) * 0.5f, 0.55f), glm::vec3(0.02f, 0.45f, 0.02f), painted_white, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.94f, (window_bottom + window_top) * 0.5f, 0.55f), glm::vec3(0.02f, 0.02f, 0.55f), painted_white, 1.0f);
+	add_prism(furniture_mesh, glm::vec3(-1.85f, window_bottom + 0.01f, 0.9f), 8, 0.04f, 0.05f, 0.07f, glm::vec3(0.82f, 0.5f, 0.4f), 1.0f);
+	add_prism(furniture_mesh, glm::vec3(-1.85f, window_bottom + 0.08f, 0.9f), 8, 0.03f, 0.0f, 0.1f, glm::vec3(0.42f, 0.56f, 0.4f), 1.0f);
+	add_oriented_prism(furniture_mesh, glm::vec3(-1.82f, 1.95f, -0.35f), glm::vec3(-1.82f, 1.95f, 1.45f), 6, 0.015f, 0.015f, glm::vec3(0.3f, 0.26f, 0.24f), 1.0f);
+	for (float curtain_z : { -0.2f, 1.3f }) {
+		// Folds made from a zigzag of narrow quads
+		for (int fold_index = 0; fold_index < 4; ++fold_index) {
+			float fold_start = curtain_z - 0.16f + fold_index * 0.08f;
+			float fold_depth = (fold_index % 2 == 0) ? 0.0f : 0.05f;
+			glm::vec3 top_a(-1.8f - fold_depth, 1.93f, fold_start);
+			glm::vec3 top_b(-1.8f - 0.05f + fold_depth, 1.93f, fold_start + 0.08f);
+			glm::vec3 curtain_colour = glm::vec3(0.55f, 0.6f, 0.75f) * (fold_index % 2 == 0 ? 1.0f : 0.88f);
+			add_flat_quad_corners(furniture_mesh, top_a - glm::vec3(0.0f, 1.2f, 0.0f), top_b - glm::vec3(0.0f, 1.2f, 0.0f), top_b, top_a, curtain_colour, 1.0f);
+		}
+	}
+	add_box(furniture_mesh, glm::vec3(-1.86f, 0.42f, 0.55f), glm::vec3(0.03f, 0.23f, 0.45f), painted_white * 0.95f, 1.0f);
+	for (float fin_z = 0.14f; fin_z < 0.98f; fin_z += 0.08f) {
+		add_box(furniture_mesh, glm::vec3(-1.82f, 0.42f, fin_z), glm::vec3(0.02f, 0.22f, 0.015f), painted_white, 1.0f);
+	}
+	add_prism(furniture_mesh, glm::vec3(-1.3f, 0.0f, 0.55f), 8, 0.28f, 0.26f, 0.13f, glm::vec3(0.88f, 0.72f, 0.45f), 1.0f);
+	add_prism(furniture_mesh, glm::vec3(-1.3f, 0.13f, 0.55f), 8, 0.26f, 0.05f, 0.03f, glm::vec3(0.82f, 0.66f, 0.42f), 1.0f);
+
+	// Small round ceiling shade, switched off
+	add_prism(furniture_mesh, glm::vec3(0.0f, room_height - 0.15f, 0.0f), 6, 0.015f, 0.015f, 0.15f, glm::vec3(0.9f), 1.0f);
+	add_prism(furniture_mesh, glm::vec3(0.0f, room_height - 0.22f, 0.0f), 12, 0.2f, 0.1f, 0.07f, glm::vec3(0.96f, 0.94f, 0.9f), 1.0f);
+	return furniture_mesh;
+}
+
+MeshData build_house_mirror()
+{
+	MeshData mirror_mesh;
+	add_box(mirror_mesh, glm::vec3(1.876f, 1.35f, 0.9f), glm::vec3(0.006f, 0.34f, 0.28f), glm::vec3(0.72f, 0.78f, 0.84f), 1.0f);
+	return mirror_mesh;
+}
+
+MeshData build_house_rug()
+{
+	MeshData rug_mesh;
+	MeshData unit_quad;
+	add_flat_quad(unit_quad, glm::vec3(0.0f), glm::vec2(0.5f, 0.5f), glm::vec3(1.0f), 1.0f);
+	// Rug uv spans whole texture once
+	for (MeshVertex &quad_vertex : unit_quad.vertices) {
+		quad_vertex.texture_coordinate = glm::vec2(quad_vertex.position.x + 0.5f, quad_vertex.position.z + 0.5f);
+	}
+	rug_mesh.append_mesh(unit_quad, glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(-0.15f, 0.012f, -0.05f)), glm::vec3(1.6f, 1.0f, 1.3f)));
+	return rug_mesh;
+}
+
+// Desk lamp shade, glows warm
+MeshData build_house_lamp_shade()
+{
+	MeshData shade_mesh;
+	add_oriented_prism(shade_mesh, glm::vec3(-0.95f, 1.14f, -1.64f), glm::vec3(-0.97f, 1.04f, -1.58f), 10, 0.035f, 0.09f, glm::vec3(1.0f, 0.88f, 0.66f), 1.0f);
+	return shade_mesh;
+}
+
+// CRT picture, texture holds a small retro desktop
+MeshData build_computer_screen()
+{
+	MeshData screen_mesh;
+	MeshData screen_box;
+	add_box(screen_box, glm::vec3(-1.32f, 1.19f, -1.558f), glm::vec3(0.155f, 0.12f, 0.003f), glm::vec3(1.0f), 1.0f);
+	for (MeshVertex &screen_vertex : screen_box.vertices) {
+		screen_vertex.texture_coordinate = glm::vec2((screen_vertex.position.x + 1.475f) / 0.31f, (screen_vertex.position.y - 1.07f) / 0.24f);
+	}
+	screen_mesh.append_mesh(screen_box, glm::mat4(1.0f));
+	return screen_mesh;
+}
+
 // Door origin sits at centre of opening on ground, opening faces along z
 MeshData build_door_frame()
 {
@@ -659,5 +972,14 @@ MeshData build_door_light_plane()
 	light_mesh.append_mesh(panel, stand_up);
 	light_mesh.append_mesh(panel, glm::rotate(stand_up, 3.14159265f, glm::vec3(1.0f, 0.0f, 0.0f)));
 	return light_mesh;
+}
+
+MeshData build_outside_ground()
+{
+	MeshData ground_mesh;
+	// Dark yard beyond bedroom window, gently rising toward distance so tree line sits on a slope
+	add_flat_quad(ground_mesh, glm::vec3(-16.0f, -0.05f, 0.0f), glm::vec2(14.0f, 30.0f), glm::vec3(0.16f, 0.1f, 0.1f), 0.5f);
+	add_flat_quad_corners(ground_mesh, glm::vec3(-30.0f, -0.05f, 30.0f), glm::vec3(-30.0f, -0.05f, -30.0f), glm::vec3(-60.0f, 4.0f, -30.0f), glm::vec3(-60.0f, 4.0f, 30.0f), glm::vec3(0.12f, 0.07f, 0.08f), 0.5f);
+	return ground_mesh;
 }
 }

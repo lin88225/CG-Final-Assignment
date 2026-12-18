@@ -48,9 +48,19 @@ namespace prop_meshes {
 	MeshData build_flower_clump(uint32_t shape_seed, bool is_distant_version);
 	MeshData build_tall_stem_grass();
 
+	MeshData build_house_floor();
+	MeshData build_house_walls();
+	MeshData build_house_ceiling();
+	MeshData build_house_furniture();
+	MeshData build_house_rug();
+	MeshData build_house_mirror();
+	MeshData build_house_lamp_shade();
+	MeshData build_computer_screen();
+
 	MeshData build_door_frame();
 	MeshData build_door_leaf();
 	MeshData build_door_light_plane();
+	MeshData build_outside_ground();
 }
 
 #endif

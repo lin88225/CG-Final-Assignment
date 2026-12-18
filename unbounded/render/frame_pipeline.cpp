@@ -439,6 +439,9 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		glUniform3fv(scene_program->ambient_sky_colour, 1, glm::value_ptr(world.ambient_sky_colour));
 		glUniform3fv(scene_program->ambient_ground_colour, 1, glm::value_ptr(world.ambient_ground_colour));
 		glUniform1f(scene_program->shadow_texel_size, 1.0f / shadow_map_size);
+		set_uniform(scene_program->program_id, "point_light_position", world.point_light_position);
+		set_uniform(scene_program->program_id, "point_light_colour", world.point_light_colour);
+		set_uniform(scene_program->program_id, "point_light_range", world.point_light_range);
 		set_uniform(scene_program->program_id, "character_mask_value", scene_program == &skinned_scene_program ? 1.0f : 0.0f);
 		glUniform1i(scene_program->albedo_texture, 0);
 		glUniform1i(scene_program->shadow_map, 1);

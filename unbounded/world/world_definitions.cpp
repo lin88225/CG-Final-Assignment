@@ -124,6 +124,35 @@ void PropCatalogue::build_all_props()
 	}
 	add_prop("frost_grass", prop_meshes::build_tall_stem_grass(), dry_plant_material);
 
+	PropMaterial wood_floor_material;
+	wood_floor_material.texture_name = "wood_floor";
+	wood_floor_material.mirror_reflectivity = 0.12f;
+	add_prop("house_floor", prop_meshes::build_house_floor(), wood_floor_material);
+	PropMaterial wallpaper_material;
+	wallpaper_material.texture_name = "wallpaper";
+	add_prop("house_walls", prop_meshes::build_house_walls(), wallpaper_material);
+	add_prop("house_ceiling", prop_meshes::build_house_ceiling(), PropMaterial());
+	add_prop("house_furniture", prop_meshes::build_house_furniture(), PropMaterial());
+	PropMaterial rug_material;
+	rug_material.texture_name = "rug";
+	rug_material.casts_shadow = false;
+	add_prop("house_rug", prop_meshes::build_house_rug(), rug_material);
+	PropMaterial lamp_material;
+	lamp_material.emissive_strength = 1.8f;
+	add_prop("house_lamp_shade", prop_meshes::build_house_lamp_shade(), lamp_material);
+	PropMaterial screen_material;
+	screen_material.texture_name = "crt_screen";
+	screen_material.emissive_strength = 1.3f;
+	screen_material.casts_shadow = false;
+	add_prop("computer_screen", prop_meshes::build_computer_screen(), screen_material);
+	// Raster shows it as pale glass, ray tracer shows true reflection
+	PropMaterial mirror_material;
+	mirror_material.mirror_reflectivity = 0.9f;
+	mirror_material.casts_shadow = false;
+	add_prop("house_mirror", prop_meshes::build_house_mirror(), mirror_material);
+
+	add_prop("outside_ground", prop_meshes::build_outside_ground(), PropMaterial());
+
 	PropMaterial door_frame_material;
 	door_frame_material.emissive_strength = 1.0f;
 	add_prop("door_frame", prop_meshes::build_door_frame(), door_frame_material);
@@ -137,6 +166,65 @@ void PropCatalogue::build_all_props()
 }
 
 namespace {
+WorldDefinition make_house_world()
+{
+	WorldDefinition house_world;
+	house_world.world_name = "house";
+	house_world.is_infinite = false;
+	// Dusk outside: deep red sky behind a line of black bare trees
+	house_world.sky_zenith_colour = glm::vec3(0.1f, 0.025f, 0.05f);
+	house_world.sky_horizon_colour = glm::vec3(0.62f, 0.17f, 0.19f);
+	house_world.fog_colour = glm::vec3(0.3f, 0.08f, 0.1f);
+	house_world.fog_density = 0.0f;
+	// Low red light through left window throws branch shadows across floor
+	house_world.key_light_direction = glm::normalize(glm::vec3(-1.0f, 0.32f, 0.12f));
+	house_world.key_light_colour = glm::vec3(0.62f, 0.2f, 0.2f);
+	house_world.celestial_direction = house_world.key_light_direction;
+	house_world.celestial_colour = glm::vec3(0.0f);
+	house_world.celestial_angular_radius = 0.06f;
+	house_world.ambient_sky_colour = glm::vec3(0.05f, 0.025f, 0.03f);
+	house_world.ambient_ground_colour = glm::vec3(0.018f, 0.012f, 0.012f);
+	house_world.exposure = 1.25f;
+	// Warm desk lamp is main light in room
+	house_world.point_light_position = glm::vec3(-0.97f, 1.02f, -1.56f);
+	house_world.point_light_colour = glm::vec3(1.0f, 0.68f, 0.38f);
+	house_world.point_light_range = 3.6f;
+	// Tree silhouettes outside window, nearest ones cast shadows into room
+	const glm::vec3 outside_tree_spots[] = {
+		glm::vec3(-4.2f, 0.0f, 0.9f), glm::vec3(-5.5f, 0.0f, -1.6f), glm::vec3(-6.3f, 0.0f, 2.8f), glm::vec3(-8.0f, 0.0f, 0.2f),
+		glm::vec3(-9.5f, 0.0f, -3.5f), glm::vec3(-10.5f, 0.0f, 4.5f), glm::vec3(-12.0f, 0.0f, -0.8f), glm::vec3(-14.0f, 0.0f, 2.0f),
+		glm::vec3(-16.0f, 0.0f, -5.0f), glm::vec3(-18.0f, 0.0f, 6.0f), glm::vec3(-20.0f, 0.0f, 1.0f),
+	};
+	int tree_variant = 0;
+	for (const glm::vec3 &tree_spot : outside_tree_spots) {
+		glm::mat4 tree_transform = glm::rotate(glm::translate(glm::mat4(1.0f), tree_spot), tree_variant * 1.3f, glm::vec3(0.0f, 1.0f, 0.0f));
+		tree_transform = glm::scale(tree_transform, glm::vec3(0.9f + 0.05f * (tree_variant % 4)));
+		house_world.fixed_placements.push_back({ "bare_tree_" + std::to_string((tree_variant * 5) % 12), tree_transform, glm::vec3(0.08f, 0.05f, 0.06f) });
+		tree_variant++;
+	}
+	house_world.fixed_placements.push_back({ "outside_ground", glm::mat4(1.0f), glm::vec3(1.0f) });
+	for (const char *room_part : { "house_floor", "house_walls", "house_ceiling", "house_furniture", "house_rug", "house_lamp_shade", "house_mirror", "computer_screen" }) {
+		house_world.fixed_placements.push_back({ room_part, glm::mat4(1.0f), glm::vec3(1.0f) });
+	}
+	house_world.trail_style = TrailStyle::footprints;
+	house_world.trail_colour = glm::vec3(0.85f, 0.8f, 0.75f);
+	house_world.tracer_gather_radius = 14.0f;
+	house_world.fixed_door_position = glm::vec3(0.0f, 0.0f, -2.0f);
+	house_world.door_spawn_distance = 0.0f;
+	house_world.blocking_rectangles = {
+		glm::vec4(-1.9f, -1.9f, -0.75f, -1.33f),
+		glm::vec4(-1.54f, -1.26f, -1.1f, -0.84f),
+		glm::vec4(0.93f, -1.9f, 1.92f, 0.07f),
+		glm::vec4(1.48f, 0.43f, 1.92f, 1.37f),
+		glm::vec4(1.45f, 1.45f, 1.9f, 1.9f),
+		glm::vec4(-1.92f, 1.38f, -0.78f, 1.92f),
+		glm::vec4(-0.52f, 1.66f, 0.52f, 1.92f),
+		glm::vec4(0.64f, 1.44f, 1.06f, 1.86f),
+		glm::vec4(-1.92f, 0.08f, -1.78f, 1.02f),
+	};
+	return house_world;
+}
+
 WorldDefinition make_desert_world()
 {
 	WorldDefinition desert_world;
@@ -344,6 +432,7 @@ WorldDefinition make_flower_field_world()
 std::vector<WorldDefinition> build_world_sequence()
 {
 	return {
+		make_house_world(),
 		make_desert_world(),
 		make_snow_forest_world(),
 		make_flower_field_world(),

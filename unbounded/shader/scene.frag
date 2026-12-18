@@ -24,6 +24,9 @@ uniform vec3 ambient_sky_colour;
 uniform vec3 ambient_ground_colour;
 uniform float emissive_strength;
 uniform float shadow_texel_size;
+uniform vec3 point_light_position;
+uniform vec3 point_light_colour;
+uniform float point_light_range;
 uniform float time_seconds;
 uniform float character_mask_value;
 
@@ -75,6 +78,12 @@ void main()
 	float shadow_amount = light_facing > 0.0 ? sample_shadow(surface_normal, light_facing) : 0.0;
 
 	direct_light_output = albedo * key_light_colour * light_facing * shadow_amount + albedo * emissive_strength;
+	// Lamp: inverse square with smooth cut off at range, no shadow map in raster
+	vec3 to_point_light = point_light_position - world_position;
+	float point_distance = length(to_point_light);
+	float range_fade = clamp(1.0 - pow(point_distance / point_light_range, 4.0), 0.0, 1.0);
+	float point_facing = max(dot(surface_normal, to_point_light / max(point_distance, 1e-4)), 0.0);
+	direct_light_output += albedo * point_light_colour * point_facing * range_fade * range_fade / (0.3 + 2.0 * point_distance * point_distance);
 	// Hemisphere ambient, sky from above and bounce from ground below
 	vec3 hemisphere_light = mix(ambient_ground_colour, ambient_sky_colour, surface_normal.y * 0.5 + 0.5);
 	ambient_light_output = albedo * hemisphere_light;

@@ -128,12 +128,24 @@ void enter_world(int world_index)
 	application.world_streamer.begin_world(&world, application.world_visit_count, &application.prop_catalogue);
 	application.trace_trail.reset(world.trail_style, world.trail_colour);
 
-	application.player_position = glm::vec3(0.0f, application.world_streamer.ground_height_at(0.0f, 0.0f), 0.0f);
-	application.player_yaw = 0.0f;
-	// Door player just came through stands behind, then shuts and sinks away
-	// Placed behind camera so it never blocks view, orbit round to watch it shut
-	application.entry_door.spawn_open_behind(glm::vec3(0.0f, application.world_streamer.ground_height_at(0.0f, 5.5f), 5.5f), 0.0f);
-	application.exit_door.hide();
+	if (world.is_infinite) {
+		application.player_position = glm::vec3(0.0f, application.world_streamer.ground_height_at(0.0f, 0.0f), 0.0f);
+		application.player_yaw = 0.0f;
+		// Door player just came through stands behind, then shuts and sinks away
+		// Placed behind camera so it never blocks view, orbit round to watch it shut
+		application.entry_door.spawn_open_behind(glm::vec3(0.0f, application.world_streamer.ground_height_at(0.0f, 5.5f), 5.5f), 0.0f);
+		application.exit_door.hide();
+	} else {
+		application.player_position = glm::vec3(0.0f, 0.0f, 0.45f);
+		application.player_yaw = 0.0f;
+		application.entry_door.hide();
+		application.exit_door.spawn(world.fixed_door_position, 0.0f, false);
+	}
+	if (!world.is_infinite) {
+		application.follow_camera.set_eye_limits(glm::vec3(-1.75f, 0.3f, -1.75f), glm::vec3(1.75f, 2.3f, 1.3f), true);
+	} else {
+		application.follow_camera.set_eye_limits(glm::vec3(0.0f), glm::vec3(0.0f), false);
+	}
 	// Closer camera in small room, usual distance outside
 	application.follow_camera.orbit_distance = world.is_infinite ? 3.6f : 2.6f;
 	application.follow_camera.orbit_pitch = 0.2f;
@@ -148,7 +160,7 @@ void advance_to_next_world()
 	// After last world sequence loops back to first outdoor world with a new seed, so walk never ends
 	int next_world_index = application.current_world_index + 1;
 	if (next_world_index >= static_cast<int>(application.world_sequence.size())) {
-		next_world_index = 0;
+		next_world_index = 1;
 	}
 	enter_world(next_world_index);
 }
@@ -216,7 +228,10 @@ void update_player(float delta_seconds)
 
 	// House walls stop player except in open doorway
 	const WorldDefinition &world = current_world();
-	proposed_position = application.world_streamer.clamp_to_walkable_area(proposed_position);
+	bool walking_through_door = !world.is_infinite && application.exit_door.is_open() && application.exit_door.player_inside_opening(proposed_position);
+	if (!walking_through_door) {
+		proposed_position = application.world_streamer.clamp_to_walkable_area(proposed_position);
+	}
 	proposed_position = application.world_streamer.push_out_of_props(proposed_position, 0.3f);
 	proposed_position.y = application.world_streamer.ground_height_at(proposed_position.x, proposed_position.z);
 	application.player_position = proposed_position;
