@@ -36,9 +36,16 @@ namespace prop_meshes {
 	MeshData build_tumbleweed();
 	MeshData build_road_segment(float segment_length);
 
+	MeshData build_bare_tree(uint32_t shape_seed, int tree_style);
+	MeshData build_snowy_pine(uint32_t shape_seed);
+	MeshData build_tree_stump();
 	MeshData build_saguaro_cactus(uint32_t shape_seed);
 	MeshData build_barrel_cactus();
 	MeshData build_prickly_pear_cactus(uint32_t shape_seed);
+	MeshData build_gravestone();
+	MeshData build_iron_fence_section(float section_length);
+
+	MeshData build_tall_stem_grass();
 }
 
 #endif

@@ -271,6 +271,139 @@ MeshData build_road_segment(float segment_length)
 	return road_mesh;
 }
 
+MeshData build_bare_tree(uint32_t shape_seed, int tree_style)
+{
+	MeshData tree_mesh;
+	SeededRandom shape_random(shape_seed);
+	glm::vec3 bark_colour(1.0f);
+
+	// Style sets proportions: 0 tall crown, 1 very tall and thin, 2 leaning, 3 forked, 4 broken snag, 5 young sapling
+	float trunk_height = shape_random.next_range(9.0f, 12.0f);
+	float base_radius = 0.26f;
+	int limb_count = 5;
+	int branch_depth = 3;
+	float crown_start = 0.55f;
+	glm::vec3 lean_offset(0.0f);
+	switch (tree_style) {
+	case 1: trunk_height = shape_random.next_range(12.0f, 15.0f); base_radius = 0.22f; limb_count = 4; crown_start = 0.7f; break;
+	case 2: lean_offset = glm::vec3(shape_random.next_range(0.9f, 1.5f), 0.0f, shape_random.next_range(-0.4f, 0.4f)); break;
+	case 3: trunk_height = shape_random.next_range(8.0f, 10.0f); base_radius = 0.32f; limb_count = 2; crown_start = 0.4f; break;
+	case 4: trunk_height = shape_random.next_range(3.5f, 5.0f); base_radius = 0.3f; limb_count = 2; branch_depth = 1; crown_start = 0.6f; break;
+	case 5: trunk_height = shape_random.next_range(3.0f, 4.5f); base_radius = 0.09f; limb_count = 4; branch_depth = 2; crown_start = 0.35f; break;
+	default: break;
+	}
+
+	// Trunk in four tapered segments that wander a little, five sided for a blocky low poly read
+	std::vector<glm::vec3> trunk_points = { glm::vec3(0.0f) };
+	std::vector<float> trunk_radii = { base_radius };
+	glm::vec3 segment_start(0.0f);
+	float segment_radius = base_radius;
+	const int trunk_segment_count = 4;
+	for (int segment_index = 0; segment_index < trunk_segment_count; ++segment_index) {
+		float rise_fraction = (segment_index + 1) / static_cast<float>(trunk_segment_count);
+		glm::vec3 segment_end = glm::vec3(shape_random.next_range(-0.2f, 0.2f), trunk_height * rise_fraction, shape_random.next_range(-0.2f, 0.2f)) + lean_offset * rise_fraction * rise_fraction;
+		float end_radius = segment_radius * 0.78f;
+		add_oriented_prism(tree_mesh, segment_start, segment_end, 5, segment_radius, end_radius, bark_colour, 1.0f);
+		trunk_points.push_back(segment_end);
+		trunk_radii.push_back(end_radius);
+		segment_start = segment_end;
+		segment_radius = end_radius;
+	}
+	add_prism(tree_mesh, glm::vec3(0.0f, -0.05f, 0.0f), 5, base_radius * 1.8f, base_radius, 0.4f, bark_colour * 0.9f, 1.0f);
+
+	// Recursive branch: square section, splits into thinner children that turn upward and spread
+	std::function<void(glm::vec3, glm::vec3, float, float, int)> grow_branch;
+	grow_branch = [&](glm::vec3 branch_start, glm::vec3 branch_direction, float branch_length, float branch_radius, int remaining_depth) {
+		glm::vec3 branch_end = branch_start + branch_direction * branch_length;
+		if (remaining_depth == 0) {
+			add_oriented_prism(tree_mesh, branch_start, branch_end, 3, branch_radius, 0.0f, bark_colour * 0.88f, 1.0f);
+			return;
+		}
+		add_oriented_prism(tree_mesh, branch_start, branch_end, 4, branch_radius, branch_radius * 0.7f, bark_colour * 0.92f, 1.0f);
+		int child_count = 2 + (shape_random.next_unit_float() > 0.55f ? 1 : 0);
+		glm::vec3 side_axis = glm::normalize(glm::cross(branch_direction, glm::vec3(0.31f, 0.2f, 0.93f)));
+		for (int child_index = 0; child_index < child_count; ++child_index) {
+			float split_point = child_index == 0 ? 1.0f : shape_random.next_range(0.45f, 0.85f);
+			float spread_angle = shape_random.next_range(0.35f, 0.75f) * (child_index % 2 == 0 ? 1.0f : -1.0f);
+			float twist_angle = shape_random.next_range(0.0f, 6.2831853f);
+			glm::vec3 twisted_side = side_axis * std::cos(twist_angle) + glm::cross(branch_direction, side_axis) * std::sin(twist_angle);
+			glm::vec3 child_direction = glm::normalize(branch_direction * std::cos(spread_angle) + twisted_side * std::sin(spread_angle) + glm::vec3(0.0f, 0.25f, 0.0f));
+			grow_branch(glm::mix(branch_start, branch_end, split_point), child_direction, branch_length * shape_random.next_range(0.55f, 0.75f), branch_radius * 0.6f, remaining_depth - 1);
+		}
+	};
+
+	// Limbs leave upper trunk and climb outward, giving a fine high crown over a bare trunk
+	for (int limb_index = 0; limb_index < limb_count; ++limb_index) {
+		float height_fraction = crown_start + (1.0f - crown_start) * (limb_index + shape_random.next_range(0.0f, 0.8f)) / limb_count;
+		float segment_position = height_fraction * trunk_segment_count;
+		int segment_index = std::min(trunk_segment_count - 1, static_cast<int>(segment_position));
+		glm::vec3 limb_start = glm::mix(trunk_points[segment_index], trunk_points[segment_index + 1], segment_position - segment_index);
+		float limb_angle = full_turn_radians * limb_index / limb_count + shape_random.next_range(-0.4f, 0.4f);
+		if (tree_style == 2) limb_angle = shape_random.next_range(-0.8f, 0.8f);
+		glm::vec3 limb_direction = glm::normalize(glm::vec3(std::cos(limb_angle), shape_random.next_range(0.9f, 1.6f), std::sin(limb_angle)));
+		float limb_length = trunk_height * shape_random.next_range(0.22f, 0.32f) * (tree_style == 3 ? 1.5f : 1.0f);
+		float limb_radius = std::max(0.03f, trunk_radii[segment_index] * 0.5f);
+		grow_branch(limb_start, limb_direction, limb_length, limb_radius, branch_depth);
+	}
+	// Leader continues trunk upward into crown
+	if (tree_style != 4) {
+		grow_branch(trunk_points.back(), glm::normalize(glm::vec3(shape_random.next_range(-0.2f, 0.2f), 1.0f, shape_random.next_range(-0.2f, 0.2f))),
+			trunk_height * 0.22f, segment_radius, std::max(1, branch_depth - 1));
+	} else {
+		// Snag ends in jagged spikes where top broke off
+		for (int spike_index = 0; spike_index < 3; ++spike_index) {
+			float spike_angle = full_turn_radians * spike_index / 3.0f + shape_random.next_range(-0.3f, 0.3f);
+			glm::vec3 spike_base = trunk_points.back() + glm::vec3(std::cos(spike_angle), 0.0f, std::sin(spike_angle)) * segment_radius * 0.5f;
+			add_oriented_prism(tree_mesh, spike_base, spike_base + glm::vec3(std::cos(spike_angle) * 0.1f, shape_random.next_range(0.3f, 0.7f), std::sin(spike_angle) * 0.1f), 4, segment_radius * 0.45f, 0.0f, bark_colour * 0.85f, 1.0f);
+		}
+	}
+	// A couple of short dead stubs low on trunk
+	for (int stub_index = 0; stub_index < 2; ++stub_index) {
+		float stub_height = trunk_height * shape_random.next_range(0.2f, 0.45f);
+		float stub_angle = shape_random.next_range(0.0f, full_turn_radians);
+		glm::vec3 stub_start(lean_offset.x * 0.1f, stub_height, lean_offset.z * 0.1f);
+		add_oriented_prism(tree_mesh, stub_start, stub_start + glm::vec3(std::cos(stub_angle) * 0.5f, 0.2f, std::sin(stub_angle) * 0.5f), 4, 0.05f, 0.015f, bark_colour * 0.9f, 1.0f);
+	}
+	return tree_mesh;
+}
+
+MeshData build_snowy_pine(uint32_t shape_seed)
+{
+	MeshData pine_mesh;
+	SeededRandom shape_random(shape_seed);
+	glm::vec3 needle_colour(0.16f, 0.24f, 0.24f);
+	glm::vec3 snow_colour(0.86f, 0.9f, 0.98f);
+	float tree_height = shape_random.next_range(5.0f, 7.5f);
+	add_prism(pine_mesh, glm::vec3(0.0f), 6, 0.16f, 0.1f, tree_height * 0.3f, glm::vec3(0.22f, 0.18f, 0.17f), 1.0f);
+	// Stacked cones, each with a thin snow cap sitting on its upper slope
+	int layer_count = 5;
+	for (int layer_index = 0; layer_index < layer_count; ++layer_index) {
+		float layer_fraction = static_cast<float>(layer_index) / layer_count;
+		float layer_base = tree_height * (0.18f + 0.66f * layer_fraction);
+		float layer_radius = (1.5f - 1.1f * layer_fraction) * shape_random.next_range(0.9f, 1.1f);
+		float layer_height = tree_height * 0.3f;
+		float layer_twist = shape_random.next_range(0.0f, 1.0f);
+		add_prism(pine_mesh, glm::vec3(0.0f, layer_base, 0.0f), 8, layer_radius, 0.0f, layer_height, needle_colour * shape_random.next_range(0.9f, 1.1f), 1.0f, layer_twist);
+		add_prism(pine_mesh, glm::vec3(0.0f, layer_base + layer_height * 0.45f, 0.0f), 8, layer_radius * 0.58f, 0.0f, layer_height * 0.56f, snow_colour, 1.0f, layer_twist);
+	}
+	return pine_mesh;
+}
+
+MeshData build_tree_stump()
+{
+	MeshData stump_mesh;
+	add_prism(stump_mesh, glm::vec3(0.0f), 8, 0.36f, 0.3f, 0.45f, glm::vec3(0.3f, 0.26f, 0.26f), 1.0f);
+	add_prism(stump_mesh, glm::vec3(0.0f, 0.45f, 0.0f), 8, 0.28f, 0.28f, 0.02f, glm::vec3(0.62f, 0.5f, 0.4f), 1.0f);
+	add_prism(stump_mesh, glm::vec3(0.0f, 0.47f, 0.0f), 8, 0.24f, 0.05f, 0.08f, glm::vec3(0.86f, 0.9f, 0.98f), 1.0f);
+	// Roots spread out across ground
+	for (int root_index = 0; root_index < 4; ++root_index) {
+		float root_angle = full_turn_radians * root_index / 4.0f + 0.4f;
+		glm::vec3 root_direction(std::cos(root_angle), 0.0f, std::sin(root_angle));
+		add_oriented_prism(stump_mesh, root_direction * 0.2f + glm::vec3(0.0f, 0.12f, 0.0f), root_direction * 0.65f, 5, 0.09f, 0.03f, glm::vec3(0.28f, 0.24f, 0.24f), 1.0f);
+	}
+	return stump_mesh;
+}
+
 MeshData build_saguaro_cactus(uint32_t shape_seed)
 {
 	MeshData cactus_mesh;
@@ -366,6 +499,66 @@ MeshData build_prickly_pear_cactus(uint32_t shape_seed)
 		}
 	}
 	return cactus_mesh;
+}
+
+MeshData build_gravestone()
+{
+	MeshData gravestone_mesh;
+	glm::vec3 stone_colour(1.0f);
+	// Slab with a rounded top made from a fan of eight wedges
+	add_box(gravestone_mesh, glm::vec3(0.0f, 0.4f, 0.0f), glm::vec3(0.3f, 0.4f, 0.07f), stone_colour, 1.5f);
+	glm::vec3 arch_centre(0.0f, 0.8f, 0.0f);
+	for (int wedge_index = 0; wedge_index < 8; ++wedge_index) {
+		float angle_start = 3.14159265f * wedge_index / 8.0f;
+		float angle_end = 3.14159265f * (wedge_index + 1) / 8.0f;
+		glm::vec3 edge_start = arch_centre + glm::vec3(std::cos(angle_start) * 0.3f, std::sin(angle_start) * 0.3f, 0.0f);
+		glm::vec3 edge_end = arch_centre + glm::vec3(std::cos(angle_end) * 0.3f, std::sin(angle_end) * 0.3f, 0.0f);
+		glm::vec3 front_offset(0.0f, 0.0f, 0.07f);
+		add_flat_triangle(gravestone_mesh, arch_centre + front_offset, edge_start + front_offset, edge_end + front_offset, stone_colour, 1.5f);
+		add_flat_triangle(gravestone_mesh, arch_centre - front_offset, edge_end - front_offset, edge_start - front_offset, stone_colour, 1.5f);
+		add_flat_quad_corners(gravestone_mesh, edge_start - front_offset, edge_end - front_offset, edge_end + front_offset, edge_start + front_offset, stone_colour * 0.95f, 1.5f);
+	}
+	// Carved cross shown as a shallow raised panel, then a stepped plinth
+	add_box(gravestone_mesh, glm::vec3(0.0f, 0.72f, 0.075f), glm::vec3(0.025f, 0.13f, 0.008f), stone_colour * 0.8f, 1.5f);
+	add_box(gravestone_mesh, glm::vec3(0.0f, 0.76f, 0.075f), glm::vec3(0.08f, 0.025f, 0.008f), stone_colour * 0.8f, 1.5f);
+	add_box(gravestone_mesh, glm::vec3(0.0f, 0.05f, 0.0f), glm::vec3(0.4f, 0.05f, 0.17f), stone_colour * 0.85f, 1.5f);
+	add_box(gravestone_mesh, glm::vec3(0.0f, 0.12f, 0.0f), glm::vec3(0.35f, 0.03f, 0.12f), stone_colour * 0.9f, 1.5f);
+	return gravestone_mesh;
+}
+
+MeshData build_iron_fence_section(float section_length)
+{
+	MeshData fence_mesh;
+	glm::vec3 iron_colour(0.09f, 0.09f, 0.11f);
+	add_box(fence_mesh, glm::vec3(section_length * 0.5f, 1.05f, 0.0f), glm::vec3(section_length * 0.5f, 0.022f, 0.022f), iron_colour, 1.0f);
+	add_box(fence_mesh, glm::vec3(section_length * 0.5f, 0.2f, 0.0f), glm::vec3(section_length * 0.5f, 0.022f, 0.022f), iron_colour, 1.0f);
+	// Thin bars with spear tips, thick posts with ball finials at each end
+	for (float bar_position = 0.16f; bar_position < section_length - 0.08f; bar_position += 0.16f) {
+		add_prism(fence_mesh, glm::vec3(bar_position, 0.0f, 0.0f), 4, 0.013f, 0.013f, 1.2f, iron_colour, 1.0f, 0.785f);
+		add_prism(fence_mesh, glm::vec3(bar_position, 1.2f, 0.0f), 4, 0.035f, 0.0f, 0.09f, iron_colour, 1.0f, 0.785f);
+	}
+	for (float post_position : { 0.0f, section_length }) {
+		add_prism(fence_mesh, glm::vec3(post_position, 0.0f, 0.0f), 6, 0.04f, 0.035f, 1.3f, iron_colour, 1.0f);
+		add_prism(fence_mesh, glm::vec3(post_position, 1.3f, 0.0f), 6, 0.055f, 0.055f, 0.06f, iron_colour, 1.0f);
+		add_prism(fence_mesh, glm::vec3(post_position, 1.36f, 0.0f), 6, 0.05f, 0.0f, 0.08f, iron_colour, 1.0f);
+	}
+	return fence_mesh;
+}
+
+MeshData build_tall_stem_grass()
+{
+	MeshData grass_mesh;
+	SeededRandom shape_random(313U);
+	for (int blade_index = 0; blade_index < 9; ++blade_index) {
+		glm::vec3 blade_base(shape_random.next_range(-0.2f, 0.2f), 0.0f, shape_random.next_range(-0.2f, 0.2f));
+		glm::vec3 lean(shape_random.next_range(-0.15f, 0.15f), 0.0f, shape_random.next_range(-0.15f, 0.15f));
+		float blade_height = shape_random.next_range(0.3f, 0.6f);
+		glm::vec3 blade_bend = blade_base + lean * 0.4f + glm::vec3(0.0f, blade_height * 0.6f, 0.0f);
+		glm::vec3 blade_tip = blade_base + lean + glm::vec3(0.0f, blade_height, 0.0f);
+		add_double_sided_triangle(grass_mesh, blade_base + glm::vec3(-0.02f, 0.0f, 0.0f), blade_base + glm::vec3(0.02f, 0.0f, 0.0f), blade_bend, glm::vec3(0.68f, 0.73f, 0.8f));
+		add_double_sided_triangle(grass_mesh, blade_bend + glm::vec3(-0.012f, 0.0f, 0.0f), blade_bend + glm::vec3(0.012f, 0.0f, 0.0f), blade_tip, glm::vec3(0.8f, 0.84f, 0.9f));
+	}
+	return grass_mesh;
 }
 }
 

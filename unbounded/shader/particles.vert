@@ -52,5 +52,7 @@ void main()
 	// Fade near box walls so wrapping never pops
 	vec3 edge_distance = box_size * 0.5 - abs(relative_position);
 	particle_fade = clamp(min(min(edge_distance.x, edge_distance.y), edge_distance.z) / 3.0, 0.0, 1.0);
+	// Flakes right in front of lens would fill screen, so they fade out under two metres
+	particle_fade *= smoothstep(0.8, 2.0, length(relative_position));
 	gl_Position = view_projection * vec4(world_position, 1.0);
 }
