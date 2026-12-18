@@ -4,6 +4,7 @@
 #include <core/hash_noise.h>
 #include <core/resource_paths.h>
 #include <render/shader.h>
+#include <world/door_portal.h>
 #include <world/world_streamer.h>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -315,6 +316,25 @@ void FramePipeline::draw_world_geometry(const FrameInputs &frame_inputs, const S
 			world_chunk->ground_gpu_mesh.draw_instances();
 		}
 	}
+
+	// Doors, instance lists refreshed every frame because they animate
+	std::vector<InstanceData> frame_instances, leaf_instances, light_instances;
+	for (const DoorPortal *door : frame_inputs.doors) {
+		if (!door->is_visible()) continue;
+		frame_instances.push_back({ door->frame_matrix(), glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) });
+		leaf_instances.push_back({ door->leaf_matrix(), glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) });
+		if (door->open_fraction() > 0.01f) light_instances.push_back({ door->light_matrix(), glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) });
+	}
+	const char *door_part_names[3] = { "door_frame", "door_leaf", "door_light" };
+	const std::vector<InstanceData> *door_part_instances[3] = { &frame_instances, &leaf_instances, &light_instances };
+	for (int part_index = 0; part_index < 3; ++part_index) {
+		int prop_index = frame_inputs.catalogue->index_of(door_part_names[part_index]);
+		CatalogueProp &door_prop = frame_inputs.catalogue->at(prop_index);
+		if (is_shadow_pass && !door_prop.material.casts_shadow) continue;
+		door_prop.gpu_mesh.set_instances(*door_part_instances[part_index]);
+		bind_material(door_prop.material);
+		door_prop.gpu_mesh.draw_instances();
+	}
 }
 
 void FramePipeline::draw_character(const FrameInputs &frame_inputs, const SceneProgram &scene_program, bool is_shadow_pass)
@@ -585,6 +605,8 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	set_uniform(final_output_program, "bloom_strength", 0.4f);
 	set_uniform(final_output_program, "bloom_enabled", frame_inputs.toggles.bloom_enabled ? 1.0f : 0.0f);
 	set_uniform(final_output_program, "ps1_effects_enabled", frame_inputs.toggles.ps1_effects_enabled ? 1.0f : 0.0f);
+	set_uniform(final_output_program, "fade_colour", frame_inputs.fade_colour);
+	set_uniform(final_output_program, "fade_amount", frame_inputs.fade_amount);
 	set_uniform(final_output_program, "debug_view", frame_inputs.toggles.debug_view);
 	draw_fullscreen();
 	glActiveTexture(GL_TEXTURE0);

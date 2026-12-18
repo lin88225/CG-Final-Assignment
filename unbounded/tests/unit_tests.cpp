@@ -3,6 +3,7 @@
 
 #include <core/hash_noise.h>
 #include <core/third_person_camera.h>
+#include <world/door_portal.h>
 #include <world/trace_trail.h>
 #include <world/world_definitions.h>
 #include <world/procedural_meshes.h>
@@ -75,6 +76,41 @@ void test_hash_noise()
 	}
 	check(noise_in_range, "value noise stays in [0, 1] a million metres out");
 	check(largest_step < 0.05, "value noise has no jumps between 1 cm samples");
+}
+
+void test_door_crossing()
+{
+	DoorPortal door;
+	door.spawn(glm::vec3(0.0f), 0.0f, true);
+	check(door.state == DoorState::rising, "door spawned from ground starts rising");
+	glm::vec3 far_player(0.0f, 0.0f, 10.0f);
+	for (int frame_index = 0; frame_index < 120; ++frame_index) door.update(1.0f / 60.0f, far_player);
+	check(door.state == DoorState::closed, "door finishes rising and waits closed");
+
+	// Walk straight at door from front side, one crossing expected
+	int crossing_count = 0;
+	glm::vec3 player_position(0.0f, 0.0f, 3.0f);
+	for (int frame_index = 0; frame_index < 600; ++frame_index) {
+		if (door.update(1.0f / 60.0f, player_position)) crossing_count++;
+		if (door.open_fraction() > 0.7f || player_position.z > 2.3f) player_position.z -= 2.2f / 60.0f;
+	}
+	check(crossing_count == 1, "walking through open door counts exactly one crossing (" + std::to_string(crossing_count) + ")");
+
+	// A fast step that jumps over door plane in one frame still counts
+	DoorPortal fast_door;
+	fast_door.spawn(glm::vec3(0.0f), 0.0f, false);
+	for (int frame_index = 0; frame_index < 120; ++frame_index) fast_door.update(1.0f / 60.0f, glm::vec3(0.0f, 0.0f, 1.0f));
+	fast_door.update(1.0f / 60.0f, glm::vec3(0.0f, 0.0f, 0.8f));
+	check(fast_door.update(1.0f / 60.0f, glm::vec3(0.0f, 0.0f, -0.8f)), "big single step through door still counts");
+
+	// Walking past beside door must not count
+	DoorPortal side_door;
+	side_door.spawn(glm::vec3(0.0f), 0.0f, false);
+	bool side_crossing = false;
+	for (int frame_index = 0; frame_index < 300; ++frame_index) {
+		side_crossing = side_door.update(1.0f / 60.0f, glm::vec3(1.0f, 0.0f, 2.0f - frame_index * 0.02f)) || side_crossing;
+	}
+	check(!side_crossing, "passing beside door frame is not a crossing");
 }
 
 void test_trace_trail()
@@ -198,6 +234,7 @@ void test_world_sequence()
 int main()
 {
 	run_test("hash and noise are deterministic and smooth", test_hash_noise);
+	run_test("door crossing", test_door_crossing);
 	run_test("trace trail and water wakes", test_trace_trail);
 	run_test("third person camera", test_camera_follows_player);
 	run_test("idle fidgets", test_idle_fidgets);

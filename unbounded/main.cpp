@@ -10,6 +10,7 @@
 #include <render/text_overlay.h>
 #include <core/hash_noise.h>
 #include <render/texture_library.h>
+#include <world/door_portal.h>
 #include <world/trace_trail.h>
 #include <world/world_definitions.h>
 #include <world/world_streamer.h>
@@ -50,6 +51,8 @@ struct ApplicationState {
 	SkinnedCharacter player_character;
 	ThirdPersonCamera follow_camera;
 	TraceTrail trace_trail;
+	DoorPortal exit_door;
+	DoorPortal entry_door;
 
 	// Player
 	glm::vec3 player_position = glm::vec3(0.0f);
@@ -127,6 +130,10 @@ void enter_world(int world_index)
 
 	application.player_position = glm::vec3(0.0f, application.world_streamer.ground_height_at(0.0f, 0.0f), 0.0f);
 	application.player_yaw = 0.0f;
+	// Door player just came through stands behind, then shuts and sinks away
+	// Placed behind camera so it never blocks view, orbit round to watch it shut
+	application.entry_door.spawn_open_behind(glm::vec3(0.0f, application.world_streamer.ground_height_at(0.0f, 5.5f), 5.5f), 0.0f);
+	application.exit_door.hide();
 	// Closer camera in small room, usual distance outside
 	application.follow_camera.orbit_distance = world.is_infinite ? 3.6f : 2.6f;
 	application.follow_camera.orbit_pitch = 0.2f;
@@ -136,11 +143,23 @@ void enter_world(int world_index)
 	std::cout << "Entered world " << world.world_name << std::endl;
 }
 
+void advance_to_next_world()
+{
+	// After last world sequence loops back to first outdoor world with a new seed, so walk never ends
+	int next_world_index = application.current_world_index + 1;
+	if (next_world_index >= static_cast<int>(application.world_sequence.size())) {
+		next_world_index = 0;
+	}
+	enter_world(next_world_index);
+}
+
 void apply_origin_shift(glm::vec3 origin_shift)
 {
 	application.player_position += origin_shift;
 	application.follow_camera.apply_origin_shift(origin_shift);
 	application.trace_trail.apply_origin_shift(origin_shift);
+	application.exit_door.apply_origin_shift(origin_shift);
+	application.entry_door.apply_origin_shift(origin_shift);
 }
 
 glm::mat4 character_model_matrix()
@@ -190,6 +209,8 @@ void update_player(float delta_seconds)
 		}
 	}
 	float walk_speed = forward_input > 0.0f ? (is_running ? 4.2f : 2.2f) : 1.3f;
+	// Slow down while pushing a door so gesture reads
+	if (application.player_character.is_playing_one_shot()) walk_speed *= 0.3f;
 	glm::vec3 previous_position = application.player_position;
 	glm::vec3 proposed_position = previous_position + forward_from_yaw(application.player_yaw) * forward_input * walk_speed * delta_seconds;
 
@@ -216,8 +237,77 @@ void update_player(float delta_seconds)
 	application.walk_animation_time += delta_seconds * std::clamp(ground_speed / 2.2f, 0.4f, 2.0f) * (forward_input < 0.0f ? -1.0f : 1.0f);
 
 	application.idle_animation_time += delta_seconds;
+	application.player_character.advance_one_shot(delta_seconds);
 	application.player_character.advance_idle_fidget(delta_seconds);
 	application.player_character.update_pose(application.idle_animation_time, application.walk_animation_time, application.walk_blend);
+}
+
+void update_doors(float delta_seconds)
+{
+	const WorldDefinition &world = current_world();
+	glm::vec3 forward_direction = forward_from_yaw(application.player_yaw);
+
+	// Exit door rises ahead once player has walked far enough, and comes back if left behind
+	if (world.is_infinite && application.transition_phase == TransitionPhase::none) {
+		bool walked_far_enough = application.trace_trail.total_distance_walked >= world.door_spawn_distance;
+		bool door_left_behind = application.exit_door.is_visible() && application.exit_door.distance_to(application.player_position) > 60.0f;
+		if ((walked_far_enough && !application.exit_door.is_visible()) || door_left_behind) {
+			glm::vec3 door_position = application.player_position + forward_direction * 16.0f;
+			if (world.is_corridor) {
+				door_position.x = -static_cast<float>(application.world_streamer.absolute_origin().x);
+				door_position.z = application.player_position.z - 16.0f;
+			}
+			// Door never rises inside a pillar or tree
+			door_position = application.world_streamer.push_out_of_props(door_position, 1.0f);
+			door_position.y = application.world_streamer.ground_height_at(door_position.x, door_position.z);
+			glm::vec3 toward_player = application.player_position - door_position;
+			float facing_yaw = world.is_corridor ? 0.0f : std::atan2(toward_player.x, toward_player.z);
+			application.exit_door.spawn(door_position, facing_yaw, true);
+		}
+	}
+
+	application.entry_door.update(delta_seconds, application.player_position);
+	DoorState state_before_update = application.exit_door.state;
+	bool passed_through = application.exit_door.update(delta_seconds, application.player_position);
+	// Character pushes door as it starts to swing, if model has a push clip
+	if (state_before_update == DoorState::closed && application.exit_door.state == DoorState::opening) {
+		application.player_character.play_one_shot("push");
+	}
+	if (passed_through && application.transition_phase == TransitionPhase::none) {
+		application.transition_phase = TransitionPhase::fading_out;
+		application.transition_timer = 0.0f;
+	}
+}
+
+float update_transition(float delta_seconds)
+{
+	const float fade_out_seconds = 0.7f;
+	const float fade_in_seconds = 1.0f;
+	application.transition_timer += delta_seconds;
+	switch (application.transition_phase) {
+	case TransitionPhase::none:
+		return 0.0f;
+	case TransitionPhase::fading_out: {
+		// Keep walking forward into light
+		application.scripted_forward_input = 1.0f;
+		float fade_amount = std::min(1.0f, application.transition_timer / fade_out_seconds);
+		if (application.transition_timer >= fade_out_seconds) {
+			advance_to_next_world();
+			application.transition_phase = TransitionPhase::fading_in;
+			application.transition_timer = 0.0f;
+		}
+		return fade_amount;
+	}
+	case TransitionPhase::fading_in: {
+		application.scripted_forward_input = 0.0f;
+		float fade_amount = 1.0f - std::min(1.0f, application.transition_timer / fade_in_seconds);
+		if (application.transition_timer >= fade_in_seconds) {
+			application.transition_phase = TransitionPhase::none;
+		}
+		return fade_amount;
+	}
+	}
+	return 0.0f;
 }
 
 void draw_overlay_text(int framebuffer_width, int framebuffer_height)
@@ -366,11 +456,13 @@ int main(int argument_count, char **argument_values)
 			glfwSetWindowTitle(application.window, title_text.str().c_str());
 		}
 
+		float fade_amount = update_transition(delta_seconds);
 		update_player(delta_seconds);
 		glm::vec3 origin_shift = application.world_streamer.update(application.player_position, delta_seconds);
 		if (origin_shift != glm::vec3(0.0f)) {
 			apply_origin_shift(origin_shift);
 		}
+		update_doors(delta_seconds);
 		application.trace_trail.update(delta_seconds);
 
 		application.seconds_since_orbit_input += delta_seconds;
@@ -389,12 +481,15 @@ int main(int argument_count, char **argument_values)
 		frame_inputs.textures = &application.texture_library;
 		frame_inputs.character = &application.player_character;
 		frame_inputs.character_model_matrix = character_model_matrix();
+		frame_inputs.doors = { &application.exit_door, &application.entry_door };
 		frame_inputs.trail_style = application.trace_trail.style;
 		frame_inputs.view_matrix = view_matrix;
 		frame_inputs.projection_matrix = projection_matrix;
 		frame_inputs.camera_position = application.follow_camera.eye_position;
 		frame_inputs.shadow_focus = application.player_position;
 		frame_inputs.time_seconds = application.elapsed_seconds;
+		frame_inputs.fade_colour = glm::vec3(1.0f, 0.98f, 0.95f);
+		frame_inputs.fade_amount = fade_amount;
 		frame_inputs.toggles = application.render_toggles;
 
 		int framebuffer_width = 0, framebuffer_height = 0;
@@ -444,6 +539,12 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 		break;
 	case GLFW_KEY_P: application.render_toggles.ps1_effects_enabled = !application.render_toggles.ps1_effects_enabled; break;
 	case GLFW_KEY_V: application.render_toggles.debug_view = (application.render_toggles.debug_view + 1) % 4; break;
+	case GLFW_KEY_N:
+		if (application.transition_phase == TransitionPhase::none) {
+			application.transition_phase = TransitionPhase::fading_out;
+			application.transition_timer = 0.0f;
+		}
+		break;
 	default: break;
 	}
 }

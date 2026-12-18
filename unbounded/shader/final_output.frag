@@ -12,6 +12,8 @@ uniform float exposure;
 uniform float bloom_strength;
 uniform float bloom_enabled;
 uniform float ps1_effects_enabled;
+uniform vec3 fade_colour;
+uniform float fade_amount;
 uniform int debug_view;
 
 // ACES curve fit by Krzysztof Narkowicz
@@ -47,5 +49,6 @@ void main()
 		float row_fraction = fract(internal_pixel.y);
 		display_colour *= row_fraction < 0.5 ? 0.975 : 1.0;
 	}
+	display_colour = mix(display_colour, fade_colour, fade_amount);
 	screen_output = vec4(clamp(display_colour, 0.0, 1.0), 1.0);
 }

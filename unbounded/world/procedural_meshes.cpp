@@ -598,4 +598,66 @@ MeshData build_tall_stem_grass()
 }
 
 namespace prop_meshes {
+// Small night bedroom, x and z in [-2, 2], ceiling at 2.5, door in back wall (z = -2), window in left wall (x = -2)
+namespace {
+const float room_half_size = 2.0f;
+const float room_height = 2.5f;
+const float wall_half_thickness = 0.1f;
+const float door_half_width = 0.6f;
+const float door_height = 2.15f;
+const float window_z_start = 0.0f, window_z_end = 1.1f, window_bottom = 0.85f, window_top = 1.75f;
+}
+
+// Door origin sits at centre of opening on ground, opening faces along z
+MeshData build_door_frame()
+{
+	MeshData frame_mesh;
+	glm::vec3 frame_colour(1.0f, 0.95f, 0.85f);
+	// Posts, lintel with a small cornice, and a step under threshold
+	add_box(frame_mesh, glm::vec3(-0.6f, 1.1f, 0.0f), glm::vec3(0.07f, 1.1f, 0.1f), frame_colour, 1.0f);
+	add_box(frame_mesh, glm::vec3(0.6f, 1.1f, 0.0f), glm::vec3(0.07f, 1.1f, 0.1f), frame_colour, 1.0f);
+	add_box(frame_mesh, glm::vec3(0.0f, 2.22f, 0.0f), glm::vec3(0.67f, 0.07f, 0.1f), frame_colour, 1.0f);
+	add_box(frame_mesh, glm::vec3(0.0f, 2.33f, 0.0f), glm::vec3(0.75f, 0.04f, 0.13f), frame_colour * 0.95f, 1.0f);
+	add_box(frame_mesh, glm::vec3(0.0f, 0.03f, 0.05f), glm::vec3(0.72f, 0.03f, 0.2f), frame_colour * 0.9f, 1.0f);
+	return frame_mesh;
+}
+
+// Leaf hinges at its own origin, extends along +x
+MeshData build_door_leaf()
+{
+	MeshData leaf_mesh;
+	MeshData leaf_box;
+	add_box(leaf_box, glm::vec3(0.53f, 1.075f, 0.0f), glm::vec3(0.53f, 1.075f, 0.035f), glm::vec3(1.0f), 1.0f);
+	// Door texture spans leaf once, front and back
+	for (MeshVertex &leaf_vertex : leaf_box.vertices) {
+		leaf_vertex.texture_coordinate = glm::vec2(leaf_vertex.position.x / 1.06f, leaf_vertex.position.y / 2.15f);
+	}
+	leaf_mesh.append_mesh(leaf_box, glm::mat4(1.0f));
+	// Four raised panels on each face
+	for (float face_sign : { -1.0f, 1.0f }) {
+		for (float panel_x : { 0.3f, 0.76f }) {
+			for (float panel_y : { 0.55f, 1.55f }) {
+				add_box(leaf_mesh, glm::vec3(panel_x, panel_y, face_sign * 0.04f), glm::vec3(0.17f, 0.38f, 0.008f), glm::vec3(0.93f, 0.92f, 0.97f), 1.0f);
+			}
+		}
+	}
+	// Round knobs on both sides
+	add_oriented_prism(leaf_mesh, glm::vec3(0.92f, 1.0f, 0.035f), glm::vec3(0.92f, 1.0f, 0.1f), 8, 0.012f, 0.012f, glm::vec3(0.9f, 0.75f, 0.35f), 1.0f);
+	add_oriented_prism(leaf_mesh, glm::vec3(0.92f, 1.0f, 0.09f), glm::vec3(0.92f, 1.0f, 0.12f), 8, 0.04f, 0.035f, glm::vec3(0.95f, 0.8f, 0.35f), 1.0f);
+	add_oriented_prism(leaf_mesh, glm::vec3(0.92f, 1.0f, -0.035f), glm::vec3(0.92f, 1.0f, -0.1f), 8, 0.012f, 0.012f, glm::vec3(0.9f, 0.75f, 0.35f), 1.0f);
+	add_oriented_prism(leaf_mesh, glm::vec3(0.92f, 1.0f, -0.09f), glm::vec3(0.92f, 1.0f, -0.12f), 8, 0.04f, 0.035f, glm::vec3(0.95f, 0.8f, 0.35f), 1.0f);
+	return leaf_mesh;
+}
+
+MeshData build_door_light_plane()
+{
+	MeshData light_mesh;
+	// Two sided panel that fills door opening with light once open
+	MeshData panel;
+	add_flat_quad(panel, glm::vec3(0.0f), glm::vec2(0.53f, 1.075f), glm::vec3(1.0f, 0.97f, 0.92f), 1.0f);
+	glm::mat4 stand_up = glm::rotate(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.075f, -0.02f)), 1.5707963f, glm::vec3(1.0f, 0.0f, 0.0f));
+	light_mesh.append_mesh(panel, stand_up);
+	light_mesh.append_mesh(panel, glm::rotate(stand_up, 3.14159265f, glm::vec3(1.0f, 0.0f, 0.0f)));
+	return light_mesh;
+}
 }
