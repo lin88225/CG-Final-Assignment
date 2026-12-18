@@ -4,6 +4,7 @@
 #include <core/hash_noise.h>
 #include <core/resource_paths.h>
 #include <render/shader.h>
+#include <world/world_streamer.h>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -276,41 +277,31 @@ glm::mat4 FramePipeline::compute_light_view_projection(const FrameInputs &frame_
 
 void FramePipeline::draw_world_geometry(const FrameInputs &frame_inputs, const SceneProgram &scene_program, bool is_shadow_pass)
 {
-	// Stand in scene until worlds arrive: flat ground and one box
-	static GpuMesh ground_mesh, box_mesh;
-	static bool meshes_built = false;
-	if (!meshes_built) {
-		meshes_built = true;
-		auto add_quad = [](MeshData &mesh, glm::vec3 corner_a, glm::vec3 corner_b, glm::vec3 corner_c, glm::vec3 corner_d, glm::vec3 colour) {
-			glm::vec3 normal = glm::normalize(glm::cross(corner_b - corner_a, corner_c - corner_a));
-			uint32_t base_index = static_cast<uint32_t>(mesh.vertices.size());
-			mesh.vertices.push_back({ corner_a, normal, colour, glm::vec2(0.0f, 0.0f) });
-			mesh.vertices.push_back({ corner_b, normal, colour, glm::vec2(8.0f, 0.0f) });
-			mesh.vertices.push_back({ corner_c, normal, colour, glm::vec2(8.0f, 8.0f) });
-			mesh.vertices.push_back({ corner_d, normal, colour, glm::vec2(0.0f, 8.0f) });
-			for (uint32_t offset : { 0U, 1U, 2U, 0U, 2U, 3U }) mesh.indices.push_back(base_index + offset);
-		};
-		MeshData ground_data, box_data;
-		add_quad(ground_data, { -20, 0, 20 }, { 20, 0, 20 }, { 20, 0, -20 }, { -20, 0, -20 }, glm::vec3(1.0f));
-		glm::vec3 box_colour(0.7f, 0.3f, 0.25f);
-		add_quad(box_data, { -0.4f, 0, 0.4f }, { 0.4f, 0, 0.4f }, { 0.4f, 1.2f, 0.4f }, { -0.4f, 1.2f, 0.4f }, box_colour);
-		add_quad(box_data, { 0.4f, 0, -0.4f }, { -0.4f, 0, -0.4f }, { -0.4f, 1.2f, -0.4f }, { 0.4f, 1.2f, -0.4f }, box_colour);
-		add_quad(box_data, { 0.4f, 0, 0.4f }, { 0.4f, 0, -0.4f }, { 0.4f, 1.2f, -0.4f }, { 0.4f, 1.2f, 0.4f }, box_colour);
-		add_quad(box_data, { -0.4f, 0, -0.4f }, { -0.4f, 0, 0.4f }, { -0.4f, 1.2f, 0.4f }, { -0.4f, 1.2f, -0.4f }, box_colour);
-		add_quad(box_data, { -0.4f, 1.2f, 0.4f }, { 0.4f, 1.2f, 0.4f }, { 0.4f, 1.2f, -0.4f }, { -0.4f, 1.2f, -0.4f }, box_colour);
-		ground_mesh.upload(ground_data);
-		box_mesh.upload(box_data);
-		ground_mesh.set_instances({ { glm::mat4(1.0f), glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) } });
-	}
-	box_mesh.set_instances({ { glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -3.0f)), glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) } });
-	if (!is_shadow_pass) {
+	const WorldDefinition &world = *frame_inputs.world;
+	auto bind_material = [&](const PropMaterial &material) {
+		if (is_shadow_pass) return;
 		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, frame_inputs.textures->get(frame_inputs.world->ground_texture).gl_texture_id);
-		glUniform1f(scene_program.emissive_strength, 0.0f);
+		glBindTexture(GL_TEXTURE_2D, frame_inputs.textures->get(material.texture_name).gl_texture_id);
+		glUniform1f(scene_program.emissive_strength, material.emissive_strength);
+	};
+
+	// Streamed props and fixed room parts
+	for (int prop_index : frame_inputs.streamer->props_in_use()) {
+		CatalogueProp &catalogue_prop = frame_inputs.catalogue->at(prop_index);
+		if (is_shadow_pass && !catalogue_prop.material.casts_shadow) continue;
+		bind_material(catalogue_prop.material);
+		catalogue_prop.gpu_mesh.draw_instances();
 	}
-	ground_mesh.draw_instances();
-	if (!is_shadow_pass) glBindTexture(GL_TEXTURE_2D, frame_inputs.textures->get("plain").gl_texture_id);
-	box_mesh.draw_instances();
+
+	// Ground chunks, open water switches on sky mirror for this draw only
+	if (world.is_infinite) {
+		PropMaterial ground_material;
+		ground_material.texture_name = world.ground_texture;
+		bind_material(ground_material);
+		for (const auto &world_chunk : frame_inputs.streamer->loaded_chunks()) {
+			world_chunk->ground_gpu_mesh.draw_instances();
+		}
+	}
 }
 
 void FramePipeline::draw_character(const FrameInputs &frame_inputs, const SceneProgram &scene_program, bool is_shadow_pass)

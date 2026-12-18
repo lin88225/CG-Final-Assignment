@@ -11,6 +11,7 @@
 #include <core/hash_noise.h>
 #include <render/texture_library.h>
 #include <world/world_definitions.h>
+#include <world/world_streamer.h>
 
 #include <algorithm>
 #include <cmath>
@@ -38,8 +39,11 @@ struct ApplicationState {
 
 	std::vector<WorldDefinition> world_sequence;
 	int current_world_index = 0;
+	uint32_t world_visit_count = 0;
 
 	TextureLibrary texture_library;
+	PropCatalogue prop_catalogue;
+	WorldStreamer world_streamer;
 	FramePipeline frame_pipeline;
 	TextOverlay text_overlay;
 	SkinnedCharacter player_character;
@@ -135,9 +139,11 @@ glm::vec3 forward_from_yaw(float yaw_radians)
 void enter_world(int world_index)
 {
 	application.current_world_index = world_index;
+	application.world_visit_count++;
 	const WorldDefinition &world = current_world();
+	application.world_streamer.begin_world(&world, application.world_visit_count, &application.prop_catalogue);
 
-	application.player_position = glm::vec3(0.0f);
+	application.player_position = glm::vec3(0.0f, application.world_streamer.ground_height_at(0.0f, 0.0f), 0.0f);
 	application.player_yaw = 0.0f;
 	// Closer camera in small room, usual distance outside
 	application.follow_camera.orbit_distance = world.is_infinite ? 3.6f : 2.6f;
@@ -146,6 +152,12 @@ void enter_world(int world_index)
 	application.follow_camera.snap_behind(application.player_position, application.player_yaw);
 
 	std::cout << "Entered world " << world.world_name << std::endl;
+}
+
+void apply_origin_shift(glm::vec3 origin_shift)
+{
+	application.player_position += origin_shift;
+	application.follow_camera.apply_origin_shift(origin_shift);
 }
 
 glm::mat4 character_model_matrix()
@@ -198,6 +210,11 @@ void update_player(float delta_seconds)
 	glm::vec3 previous_position = application.player_position;
 	glm::vec3 proposed_position = previous_position + forward_from_yaw(application.player_yaw) * forward_input * walk_speed * delta_seconds;
 
+	// House walls stop player except in open doorway
+	const WorldDefinition &world = current_world();
+	proposed_position = application.world_streamer.clamp_to_walkable_area(proposed_position);
+	proposed_position = application.world_streamer.push_out_of_props(proposed_position, 0.3f);
+	proposed_position.y = application.world_streamer.ground_height_at(proposed_position.x, proposed_position.z);
 	application.player_position = proposed_position;
 
 	glm::vec3 horizontal_step = proposed_position - previous_position;
@@ -325,7 +342,10 @@ int main(int argument_count, char **argument_values)
 	}
 
 	application.texture_library.create_all_textures();
-	application.world_sequence = { make_test_ground_world() };
+	application.prop_catalogue.build_all_props();
+	application.world_sequence = build_world_sequence();
+	// No worlds yet, walk on plain ground until first one arrives
+	if (application.world_sequence.empty()) application.world_sequence.push_back(make_test_ground_world());
 	application.frame_pipeline.initialise(internal_width, internal_height);
 	application.text_overlay.initialise();
 
@@ -361,15 +381,23 @@ int main(int argument_count, char **argument_values)
 		}
 
 		update_player(delta_seconds);
+		glm::vec3 origin_shift = application.world_streamer.update(application.player_position, delta_seconds);
+		if (origin_shift != glm::vec3(0.0f)) {
+			apply_origin_shift(origin_shift);
+		}
 
 		application.seconds_since_orbit_input += delta_seconds;
 		application.follow_camera.update(application.player_position, application.player_yaw, delta_seconds, application.seconds_since_orbit_input > 1.5f);
+
+		application.world_streamer.upload_instances();
 
 		glm::mat4 view_matrix = application.follow_camera.view_matrix();
 		glm::mat4 projection_matrix = glm::perspective(glm::radians(field_of_view_degrees), static_cast<float>(internal_width) / internal_height, 0.1f, 300.0f);
 
 		FrameInputs frame_inputs;
 		frame_inputs.world = &current_world();
+		frame_inputs.streamer = &application.world_streamer;
+		frame_inputs.catalogue = &application.prop_catalogue;
 		frame_inputs.textures = &application.texture_library;
 		frame_inputs.character = &application.player_character;
 		frame_inputs.character_model_matrix = character_model_matrix();
@@ -401,7 +429,9 @@ int main(int argument_count, char **argument_values)
 		glfwPollEvents();
 	}
 
+	application.world_streamer.end_world();
 	application.player_character.release();
+	application.prop_catalogue.release_all();
 	application.texture_library.release_all();
 	application.frame_pipeline.release();
 	application.text_overlay.release();

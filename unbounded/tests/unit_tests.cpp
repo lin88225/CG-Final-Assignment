@@ -153,6 +153,26 @@ void test_idle_fidgets()
 		}
 	}
 }
+
+void test_world_sequence()
+{
+	std::vector<WorldDefinition> world_sequence = build_world_sequence();
+	std::vector<std::string> expected_names = {};
+	check(world_sequence.size() == expected_names.size(), "every world is in sequence");
+	for (size_t world_index = 0; world_index < std::min(world_sequence.size(), expected_names.size()); ++world_index) {
+		check(world_sequence[world_index].world_name == expected_names[world_index], "world " + std::to_string(world_index) + " is " + expected_names[world_index]);
+	}
+
+	std::set<uint32_t> seen_seeds;
+	for (const WorldDefinition &world : world_sequence) {
+		if (world.is_infinite) {
+			check(world.door_spawn_distance > 0.0f, world.world_name + " has a door distance");
+			check(!world.scatter_rules.empty(), world.world_name + " has foreground props");
+		}
+		seen_seeds.insert(world.base_seed);
+	}
+	check(seen_seeds.size() == world_sequence.size(), "every world has its own seed");
+}
 }
 
 int main()
@@ -160,6 +180,7 @@ int main()
 	run_test("hash and noise are deterministic and smooth", test_hash_noise);
 	run_test("third person camera", test_camera_follows_player);
 	run_test("idle fidgets", test_idle_fidgets);
+	run_test("world sequence data", test_world_sequence);
 	std::cout << passed_check_count << " checks passed, " << failed_check_count << " failed" << std::endl;
 	return failed_check_count;
 }
