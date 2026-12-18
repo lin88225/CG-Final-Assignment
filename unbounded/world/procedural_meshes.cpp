@@ -1,0 +1,373 @@
+#include "procedural_meshes.h"
+
+#include <core/hash_noise.h>
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <vector>
+
+namespace {
+const float full_turn_radians = 6.28318530718f;
+
+// Appends one flat triangle, uv from planar projection chosen by dominant normal axis
+void add_flat_triangle(MeshData &target_mesh, glm::vec3 corner_a, glm::vec3 corner_b, glm::vec3 corner_c, glm::vec3 face_colour, float uv_per_metre)
+{
+	glm::vec3 face_normal = glm::cross(corner_b - corner_a, corner_c - corner_a);
+	float normal_length = glm::length(face_normal);
+	if (normal_length < 1e-8f) {
+		return;
+	}
+	face_normal /= normal_length;
+	glm::vec3 absolute_normal = glm::abs(face_normal);
+	auto planar_uv = [&](glm::vec3 corner_position) {
+		if (absolute_normal.y >= absolute_normal.x && absolute_normal.y >= absolute_normal.z) {
+			return glm::vec2(corner_position.x, corner_position.z) * uv_per_metre;
+		}
+		if (absolute_normal.x >= absolute_normal.z) {
+			return glm::vec2(corner_position.z, corner_position.y) * uv_per_metre;
+		}
+		return glm::vec2(corner_position.x, corner_position.y) * uv_per_metre;
+	};
+	uint32_t index_base = static_cast<uint32_t>(target_mesh.vertices.size());
+	target_mesh.vertices.push_back({ corner_a, face_normal, face_colour, planar_uv(corner_a) });
+	target_mesh.vertices.push_back({ corner_b, face_normal, face_colour, planar_uv(corner_b) });
+	target_mesh.vertices.push_back({ corner_c, face_normal, face_colour, planar_uv(corner_c) });
+	target_mesh.indices.push_back(index_base);
+	target_mesh.indices.push_back(index_base + 1);
+	target_mesh.indices.push_back(index_base + 2);
+}
+
+void add_flat_quad_corners(MeshData &target_mesh, glm::vec3 corner_a, glm::vec3 corner_b, glm::vec3 corner_c, glm::vec3 corner_d, glm::vec3 face_colour, float uv_per_metre)
+{
+	add_flat_triangle(target_mesh, corner_a, corner_b, corner_c, face_colour, uv_per_metre);
+	add_flat_triangle(target_mesh, corner_a, corner_c, corner_d, face_colour, uv_per_metre);
+}
+
+// Thin two sided triangle for petals and leaves. Culling is off and shaders flip normal by facing, so one triangle serves both sides
+void add_double_sided_triangle(MeshData &target_mesh, glm::vec3 corner_a, glm::vec3 corner_b, glm::vec3 corner_c, glm::vec3 face_colour)
+{
+	add_flat_triangle(target_mesh, corner_a, corner_b, corner_c, face_colour, 2.0f);
+}
+}
+
+namespace mesh_builder {
+void add_transformed_box(MeshData &target_mesh, const glm::mat4 &box_transform, glm::vec3 face_colour, float uv_per_metre)
+{
+	glm::vec3 cube_corners[8];
+	for (int corner_index = 0; corner_index < 8; ++corner_index) {
+		glm::vec3 unit_corner((corner_index & 1) ? 1.0f : -1.0f, (corner_index & 2) ? 1.0f : -1.0f, (corner_index & 4) ? 1.0f : -1.0f);
+		cube_corners[corner_index] = glm::vec3(box_transform * glm::vec4(unit_corner, 1.0f));
+	}
+	// Corner order per face gives outward counter clockwise winding
+	const int face_corner_indices[6][4] = {
+		{ 1, 3, 7, 5 }, { 0, 4, 6, 2 },
+		{ 2, 6, 7, 3 }, { 0, 1, 5, 4 },
+		{ 4, 5, 7, 6 }, { 0, 2, 3, 1 },
+	};
+	for (const auto &face_corners : face_corner_indices) {
+		add_flat_quad_corners(target_mesh, cube_corners[face_corners[0]], cube_corners[face_corners[1]],
+			cube_corners[face_corners[2]], cube_corners[face_corners[3]], face_colour, uv_per_metre);
+	}
+}
+
+void add_box(MeshData &target_mesh, glm::vec3 centre, glm::vec3 half_extents, glm::vec3 face_colour, float uv_per_metre)
+{
+	glm::mat4 box_transform = glm::scale(glm::translate(glm::mat4(1.0f), centre), half_extents);
+	add_transformed_box(target_mesh, box_transform, face_colour, uv_per_metre);
+}
+
+void add_prism(MeshData &target_mesh, glm::vec3 base_centre, int side_count, float bottom_radius, float top_radius,
+	float prism_height, glm::vec3 face_colour, float uv_per_metre, float twist_radians)
+{
+	glm::vec3 top_centre = base_centre + glm::vec3(0.0f, prism_height, 0.0f);
+	for (int side_index = 0; side_index < side_count; ++side_index) {
+		float angle_start = full_turn_radians * side_index / side_count;
+		float angle_end = full_turn_radians * (side_index + 1) / side_count;
+		glm::vec3 bottom_start = base_centre + bottom_radius * glm::vec3(std::cos(angle_start), 0.0f, std::sin(angle_start));
+		glm::vec3 bottom_end = base_centre + bottom_radius * glm::vec3(std::cos(angle_end), 0.0f, std::sin(angle_end));
+		glm::vec3 top_start = top_centre + top_radius * glm::vec3(std::cos(angle_start + twist_radians), 0.0f, std::sin(angle_start + twist_radians));
+		glm::vec3 top_end = top_centre + top_radius * glm::vec3(std::cos(angle_end + twist_radians), 0.0f, std::sin(angle_end + twist_radians));
+		if (top_radius > 0.0f) {
+			add_flat_quad_corners(target_mesh, bottom_start, top_start, top_end, bottom_end, face_colour, uv_per_metre);
+			add_flat_triangle(target_mesh, top_centre, top_end, top_start, face_colour, uv_per_metre);
+		} else {
+			add_flat_triangle(target_mesh, bottom_start, top_centre, bottom_end, face_colour, uv_per_metre);
+		}
+		add_flat_triangle(target_mesh, base_centre, bottom_start, bottom_end, face_colour, uv_per_metre);
+	}
+}
+
+void add_flat_quad(MeshData &target_mesh, glm::vec3 centre, glm::vec2 half_size, glm::vec3 face_colour, float uv_per_metre)
+{
+	glm::vec3 corner_a = centre + glm::vec3(-half_size.x, 0.0f, half_size.y);
+	glm::vec3 corner_b = centre + glm::vec3(half_size.x, 0.0f, half_size.y);
+	glm::vec3 corner_c = centre + glm::vec3(half_size.x, 0.0f, -half_size.y);
+	glm::vec3 corner_d = centre + glm::vec3(-half_size.x, 0.0f, -half_size.y);
+	add_flat_quad_corners(target_mesh, corner_a, corner_b, corner_c, corner_d, face_colour, uv_per_metre);
+}
+
+void add_rock(MeshData &target_mesh, glm::vec3 centre, glm::vec3 radii, glm::vec3 face_colour, uint32_t shape_seed)
+{
+	SeededRandom shape_random(shape_seed);
+	const int ring_count = 8;
+	glm::vec3 lower_ring[ring_count];
+	glm::vec3 upper_ring[ring_count];
+	// Two jittered rings give a chipped stone with a flat top face
+	for (int ring_index = 0; ring_index < ring_count; ++ring_index) {
+		float ring_angle = full_turn_radians * ring_index / ring_count + shape_random.next_range(-0.18f, 0.18f);
+		float lower_jitter = shape_random.next_range(0.85f, 1.12f);
+		float upper_jitter = shape_random.next_range(0.55f, 0.8f);
+		lower_ring[ring_index] = centre + glm::vec3(std::cos(ring_angle) * radii.x * lower_jitter, radii.y * shape_random.next_range(0.15f, 0.35f), std::sin(ring_angle) * radii.z * lower_jitter);
+		upper_ring[ring_index] = centre + glm::vec3(std::cos(ring_angle + 0.2f) * radii.x * upper_jitter, radii.y * shape_random.next_range(0.7f, 0.85f), std::sin(ring_angle + 0.2f) * radii.z * upper_jitter);
+	}
+	glm::vec3 top_point = centre + glm::vec3(shape_random.next_range(-0.15f, 0.15f) * radii.x, radii.y, shape_random.next_range(-0.15f, 0.15f) * radii.z);
+	glm::vec3 bottom_point = centre + glm::vec3(0.0f, -radii.y * 0.3f, 0.0f);
+	for (int ring_index = 0; ring_index < ring_count; ++ring_index) {
+		int next_index = (ring_index + 1) % ring_count;
+		add_flat_quad_corners(target_mesh, lower_ring[ring_index], upper_ring[ring_index], upper_ring[next_index], lower_ring[next_index], face_colour, 1.0f);
+		add_flat_triangle(target_mesh, top_point, upper_ring[next_index], upper_ring[ring_index], face_colour * 1.04f, 1.0f);
+		add_flat_triangle(target_mesh, bottom_point, lower_ring[ring_index], lower_ring[next_index], face_colour, 1.0f);
+	}
+}
+
+void add_oriented_prism(MeshData &target_mesh, glm::vec3 start_point, glm::vec3 end_point, int side_count, float start_radius, float end_radius, glm::vec3 face_colour, float uv_per_metre)
+{
+	glm::vec3 axis = end_point - start_point;
+	float axis_length = glm::length(axis);
+	if (axis_length < 1e-5f) return;
+	axis /= axis_length;
+	glm::vec3 helper_axis = std::fabs(axis.y) < 0.95f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+	glm::vec3 side_axis = glm::normalize(glm::cross(helper_axis, axis));
+	glm::vec3 other_axis = glm::cross(axis, side_axis);
+	for (int side_index = 0; side_index < side_count; ++side_index) {
+		float angle_start = full_turn_radians * side_index / side_count;
+		float angle_end = full_turn_radians * (side_index + 1) / side_count;
+		glm::vec3 offset_start = side_axis * std::cos(angle_start) + other_axis * std::sin(angle_start);
+		glm::vec3 offset_end = side_axis * std::cos(angle_end) + other_axis * std::sin(angle_end);
+		glm::vec3 start_a = start_point + offset_start * start_radius;
+		glm::vec3 start_b = start_point + offset_end * start_radius;
+		glm::vec3 end_a = end_point + offset_start * end_radius;
+		glm::vec3 end_b = end_point + offset_end * end_radius;
+		if (end_radius > 0.0f) {
+			add_flat_quad_corners(target_mesh, start_a, start_b, end_b, end_a, face_colour, uv_per_metre);
+			add_flat_triangle(target_mesh, end_point, end_a, end_b, face_colour, uv_per_metre);
+		} else {
+			add_flat_triangle(target_mesh, start_a, start_b, end_point, face_colour, uv_per_metre);
+		}
+		add_flat_triangle(target_mesh, start_point, start_b, start_a, face_colour, uv_per_metre);
+	}
+}
+}
+
+namespace prop_meshes {
+using namespace mesh_builder;
+
+MeshData build_mesa_pillar(uint32_t shape_seed)
+{
+	MeshData pillar_mesh;
+	SeededRandom shape_random(shape_seed);
+	glm::vec3 rock_colour(1.0f, 0.95f, 0.92f);
+	// Stacked seven sided sections with a small ledge at each joint, like wind cut sandstone
+	float current_height = 0.0f;
+	float current_radius = shape_random.next_range(1.6f, 2.4f);
+	int section_count = 3 + static_cast<int>(shape_random.next_unit_float() * 3.0f);
+	for (int section_index = 0; section_index < section_count; ++section_index) {
+		float section_height = shape_random.next_range(2.5f, 5.0f);
+		float next_radius = current_radius * shape_random.next_range(0.78f, 1.0f);
+		float twist = shape_random.next_range(-0.25f, 0.25f);
+		glm::vec3 section_base(shape_random.next_range(-0.15f, 0.15f), current_height, shape_random.next_range(-0.15f, 0.15f));
+		add_prism(pillar_mesh, section_base, 7, current_radius, next_radius, section_height, rock_colour, 0.25f, twist);
+		// Ledge lip juts out a little where layers meet
+		add_prism(pillar_mesh, section_base + glm::vec3(0.0f, section_height - 0.18f, 0.0f), 7, next_radius * 1.08f, next_radius * 1.08f, 0.18f, rock_colour * 0.9f, 0.25f, twist);
+		current_height += section_height;
+		current_radius = next_radius;
+	}
+	// Flat cap and rubble skirt
+	add_prism(pillar_mesh, glm::vec3(0.0f, current_height, 0.0f), 7, current_radius * 0.95f, current_radius * 0.7f, 0.35f, rock_colour * 1.05f, 0.25f);
+	add_prism(pillar_mesh, glm::vec3(0.0f, -0.2f, 0.0f), 9, current_radius * 2.2f + 1.0f, 1.3f, 1.4f, rock_colour * 0.92f, 0.25f);
+	for (int rubble_index = 0; rubble_index < 5; ++rubble_index) {
+		float rubble_angle = shape_random.next_range(0.0f, full_turn_radians);
+		float rubble_distance = shape_random.next_range(2.0f, 3.5f);
+		add_rock(pillar_mesh, glm::vec3(std::cos(rubble_angle) * rubble_distance, 0.0f, std::sin(rubble_angle) * rubble_distance),
+			glm::vec3(shape_random.next_range(0.3f, 0.6f)), rock_colour * 0.95f, shape_seed + rubble_index * 13U);
+	}
+	return pillar_mesh;
+}
+
+MeshData build_desert_rock()
+{
+	MeshData rock_mesh;
+	add_rock(rock_mesh, glm::vec3(0.0f, 0.2f, 0.0f), glm::vec3(0.9f, 0.7f, 0.7f), glm::vec3(1.0f, 0.92f, 0.88f), 4242U);
+	add_rock(rock_mesh, glm::vec3(0.75f, 0.05f, 0.35f), glm::vec3(0.3f, 0.25f, 0.28f), glm::vec3(0.95f, 0.88f, 0.84f), 4243U);
+	return rock_mesh;
+}
+
+MeshData build_scrub_bush()
+{
+	MeshData bush_mesh;
+	glm::vec3 scrub_colour(0.6f, 0.58f, 0.38f);
+	SeededRandom shape_random(777U);
+	// Blades bend in two segments, so they curve like dry grass
+	for (int blade_index = 0; blade_index < 14; ++blade_index) {
+		float blade_angle = full_turn_radians * blade_index / 14.0f + shape_random.next_range(-0.2f, 0.2f);
+		glm::vec3 lean_direction(std::cos(blade_angle), 0.0f, std::sin(blade_angle));
+		glm::vec3 side_offset = glm::vec3(-lean_direction.z, 0.0f, lean_direction.x);
+		float blade_height = shape_random.next_range(0.35f, 0.6f);
+		float blade_reach = shape_random.next_range(0.2f, 0.45f);
+		glm::vec3 base_point = lean_direction * 0.06f;
+		glm::vec3 bend_point = base_point + lean_direction * blade_reach * 0.35f + glm::vec3(0.0f, blade_height * 0.6f, 0.0f);
+		glm::vec3 tip_point = base_point + lean_direction * blade_reach + glm::vec3(0.0f, blade_height, 0.0f);
+		glm::vec3 blade_colour = scrub_colour * shape_random.next_range(0.85f, 1.1f);
+		add_double_sided_triangle(bush_mesh, base_point - side_offset * 0.045f, base_point + side_offset * 0.045f, bend_point + side_offset * 0.025f, blade_colour);
+		add_double_sided_triangle(bush_mesh, base_point - side_offset * 0.045f, bend_point + side_offset * 0.025f, bend_point - side_offset * 0.025f, blade_colour);
+		add_double_sided_triangle(bush_mesh, bend_point - side_offset * 0.025f, bend_point + side_offset * 0.025f, tip_point, blade_colour * 1.1f);
+	}
+	return bush_mesh;
+}
+
+MeshData build_tumbleweed()
+{
+	MeshData tumbleweed_mesh;
+	SeededRandom shape_random(99U);
+	glm::vec3 twig_colour(0.72f, 0.6f, 0.4f);
+	// Ball of thin twigs, reads as a tangle even at low resolution
+	for (int twig_index = 0; twig_index < 22; ++twig_index) {
+		glm::vec3 twig_direction = glm::normalize(glm::vec3(shape_random.next_range(-1.0f, 1.0f), shape_random.next_range(-1.0f, 1.0f), shape_random.next_range(-1.0f, 1.0f)));
+		glm::vec3 twig_bend = glm::normalize(glm::cross(twig_direction, glm::vec3(0.3f, 1.0f, 0.2f)));
+		glm::vec3 twig_start = -twig_direction * 0.3f + twig_bend * 0.1f;
+		glm::vec3 twig_end = twig_direction * 0.34f + twig_bend * 0.12f;
+		add_oriented_prism(tumbleweed_mesh, twig_start, twig_end, 3, 0.018f, 0.01f, twig_colour * shape_random.next_range(0.85f, 1.1f), 1.0f);
+	}
+	add_rock(tumbleweed_mesh, glm::vec3(0.0f, -0.12f, 0.0f), glm::vec3(0.14f), twig_colour * 0.8f, 101U);
+	return tumbleweed_mesh;
+}
+
+MeshData build_road_segment(float segment_length)
+{
+	MeshData road_mesh;
+	add_flat_quad(road_mesh, glm::vec3(0.0f, 0.03f, -segment_length * 0.5f), glm::vec2(1.6f, segment_length * 0.5f), glm::vec3(0.58f, 0.57f, 0.62f), 0.5f);
+	// Raised kerb strips and worn edge lines
+	add_box(road_mesh, glm::vec3(-1.68f, 0.04f, -segment_length * 0.5f), glm::vec3(0.08f, 0.05f, segment_length * 0.5f), glm::vec3(0.7f, 0.66f, 0.64f), 1.0f);
+	add_box(road_mesh, glm::vec3(1.68f, 0.04f, -segment_length * 0.5f), glm::vec3(0.08f, 0.05f, segment_length * 0.5f), glm::vec3(0.7f, 0.66f, 0.64f), 1.0f);
+	add_flat_quad(road_mesh, glm::vec3(-1.4f, 0.035f, -segment_length * 0.5f), glm::vec2(0.05f, segment_length * 0.5f), glm::vec3(0.82f, 0.8f, 0.76f), 0.5f);
+	add_flat_quad(road_mesh, glm::vec3(1.4f, 0.035f, -segment_length * 0.5f), glm::vec2(0.05f, segment_length * 0.5f), glm::vec3(0.82f, 0.8f, 0.76f), 0.5f);
+	for (float dash_start = 0.5f; dash_start < segment_length; dash_start += 4.0f) {
+		add_flat_quad(road_mesh, glm::vec3(0.0f, 0.04f, -dash_start - 0.8f), glm::vec2(0.07f, 0.8f), glm::vec3(0.92f, 0.86f, 0.72f), 0.5f);
+	}
+	// A few dark cracks across surface
+	SeededRandom crack_random(808U);
+	for (int crack_index = 0; crack_index < 3; ++crack_index) {
+		float crack_z = -crack_random.next_range(1.0f, segment_length - 1.0f);
+		float crack_x = crack_random.next_range(-1.2f, 1.2f);
+		glm::vec3 crack_start(crack_x - 0.3f, 0.037f, crack_z);
+		glm::vec3 crack_middle(crack_x, 0.037f, crack_z + crack_random.next_range(-0.15f, 0.15f));
+		glm::vec3 crack_end(crack_x + 0.35f, 0.037f, crack_z + crack_random.next_range(-0.2f, 0.2f));
+		add_double_sided_triangle(road_mesh, crack_start, crack_middle + glm::vec3(0.0f, 0.0f, 0.02f), crack_middle, glm::vec3(0.38f, 0.37f, 0.42f));
+		add_double_sided_triangle(road_mesh, crack_middle, crack_middle + glm::vec3(0.0f, 0.0f, 0.02f), crack_end, glm::vec3(0.38f, 0.37f, 0.42f));
+	}
+	return road_mesh;
+}
+
+MeshData build_saguaro_cactus(uint32_t shape_seed)
+{
+	MeshData cactus_mesh;
+	SeededRandom shape_random(shape_seed);
+	glm::vec3 cactus_colour(0.42f, 0.56f, 0.4f);
+	glm::vec3 rib_shade = cactus_colour * 0.86f;
+	float trunk_height = shape_random.next_range(2.6f, 4.2f);
+	float trunk_radius = 0.24f;
+	// Eight sided trunk, flat shading of faces reads as ribs, plus thin dark rib strips
+	add_prism(cactus_mesh, glm::vec3(0.0f), 8, trunk_radius, trunk_radius * 0.95f, trunk_height, cactus_colour, 1.0f);
+	add_prism(cactus_mesh, glm::vec3(0.0f, trunk_height, 0.0f), 8, trunk_radius * 0.95f, 0.0f, 0.22f, cactus_colour * 1.05f, 1.0f);
+	for (int rib_index = 0; rib_index < 8; ++rib_index) {
+		float rib_angle = full_turn_radians * (rib_index + 0.5f) / 8.0f;
+		glm::vec3 rib_offset(std::cos(rib_angle) * trunk_radius * 0.93f, 0.0f, std::sin(rib_angle) * trunk_radius * 0.93f);
+		add_oriented_prism(cactus_mesh, rib_offset + glm::vec3(0.0f, 0.05f, 0.0f), rib_offset * 0.98f + glm::vec3(0.0f, trunk_height - 0.05f, 0.0f), 3, 0.018f, 0.018f, rib_shade, 1.0f);
+	}
+	// Arms go out sideways, turn at an elbow and rise
+	int arm_count = 1 + static_cast<int>(shape_random.next_unit_float() * 3.0f);
+	for (int arm_index = 0; arm_index < arm_count; ++arm_index) {
+		float arm_angle = shape_random.next_range(0.0f, full_turn_radians) + arm_index * 2.1f;
+		glm::vec3 arm_direction(std::cos(arm_angle), 0.0f, std::sin(arm_angle));
+		float arm_height = trunk_height * shape_random.next_range(0.35f, 0.65f);
+		float arm_radius = trunk_radius * 0.68f;
+		glm::vec3 arm_root(0.0f, arm_height, 0.0f);
+		glm::vec3 arm_elbow = arm_root + arm_direction * shape_random.next_range(0.45f, 0.65f) + glm::vec3(0.0f, 0.12f, 0.0f);
+		glm::vec3 arm_top = arm_elbow + glm::vec3(0.0f, shape_random.next_range(0.7f, 1.4f), 0.0f);
+		add_oriented_prism(cactus_mesh, arm_root, arm_elbow, 8, arm_radius, arm_radius, cactus_colour, 1.0f);
+		add_prism(cactus_mesh, arm_elbow - glm::vec3(0.0f, arm_radius, 0.0f), 8, arm_radius, arm_radius, arm_top.y - arm_elbow.y + arm_radius, cactus_colour, 1.0f);
+		add_prism(cactus_mesh, arm_top, 8, arm_radius, 0.0f, 0.16f, cactus_colour * 1.05f, 1.0f);
+	}
+	// Small pale flowers on crown of some cacti
+	if (shape_random.next_unit_float() > 0.4f) {
+		for (int flower_index = 0; flower_index < 3; ++flower_index) {
+			float flower_angle = full_turn_radians * flower_index / 3.0f;
+			glm::vec3 flower_position(std::cos(flower_angle) * 0.1f, trunk_height + 0.12f, std::sin(flower_angle) * 0.1f);
+			add_prism(cactus_mesh, flower_position, 5, 0.04f, 0.06f, 0.06f, glm::vec3(0.96f, 0.88f, 0.78f), 1.0f);
+		}
+	}
+	return cactus_mesh;
+}
+
+MeshData build_barrel_cactus()
+{
+	MeshData cactus_mesh;
+	glm::vec3 cactus_colour(0.45f, 0.58f, 0.4f);
+	add_prism(cactus_mesh, glm::vec3(0.0f), 10, 0.3f, 0.34f, 0.32f, cactus_colour, 1.0f);
+	add_prism(cactus_mesh, glm::vec3(0.0f, 0.32f, 0.0f), 10, 0.34f, 0.18f, 0.2f, cactus_colour * 1.04f, 1.0f);
+	add_prism(cactus_mesh, glm::vec3(0.0f, 0.52f, 0.0f), 10, 0.18f, 0.0f, 0.05f, cactus_colour * 1.08f, 1.0f);
+	// Ring of yellow blooms on top
+	for (int flower_index = 0; flower_index < 5; ++flower_index) {
+		float flower_angle = full_turn_radians * flower_index / 5.0f;
+		glm::vec3 flower_position(std::cos(flower_angle) * 0.13f, 0.5f, std::sin(flower_angle) * 0.13f);
+		add_prism(cactus_mesh, flower_position, 5, 0.035f, 0.055f, 0.05f, glm::vec3(0.95f, 0.78f, 0.35f), 1.0f);
+	}
+	return cactus_mesh;
+}
+
+MeshData build_prickly_pear_cactus(uint32_t shape_seed)
+{
+	MeshData cactus_mesh;
+	SeededRandom shape_random(shape_seed);
+	glm::vec3 pad_colour(0.48f, 0.6f, 0.4f);
+	// Each pad is a flattened eight sided disc standing on its edge
+	MeshData unit_pad;
+	add_prism(unit_pad, glm::vec3(0.0f, -0.5f, 0.0f), 8, 0.5f, 0.5f, 1.0f, glm::vec3(1.0f), 1.0f);
+	struct PadPlacement { glm::vec3 centre; float yaw; float tilt; float size; };
+	std::vector<PadPlacement> pads = { { glm::vec3(0.0f, 0.28f, 0.0f), 0.0f, 0.0f, 0.55f } };
+	for (int pad_index = 0; pad_index < 5; ++pad_index) {
+		const PadPlacement &parent_pad = pads[shape_random.next_unsigned() % pads.size()];
+		float side_sign = shape_random.next_unit_float() > 0.5f ? 1.0f : -1.0f;
+		float child_tilt = parent_pad.tilt + side_sign * shape_random.next_range(0.3f, 0.6f);
+		float child_size = parent_pad.size * shape_random.next_range(0.75f, 0.95f);
+		glm::vec3 child_offset(std::sin(child_tilt) * parent_pad.size * 0.45f, std::cos(child_tilt) * parent_pad.size * 0.45f + child_size * 0.4f, 0.0f);
+		float yaw = parent_pad.yaw + shape_random.next_range(-0.6f, 0.6f);
+		glm::vec3 rotated_offset(child_offset.x * std::cos(parent_pad.yaw), child_offset.y, -child_offset.x * std::sin(parent_pad.yaw));
+		pads.push_back({ parent_pad.centre + rotated_offset, yaw, child_tilt, child_size });
+		if (pads.back().centre.y > 1.4f) pads.pop_back();
+	}
+	for (const PadPlacement &pad : pads) {
+		glm::mat4 pad_transform = glm::translate(glm::mat4(1.0f), pad.centre);
+		pad_transform = glm::rotate(pad_transform, pad.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+		pad_transform = glm::rotate(pad_transform, -pad.tilt, glm::vec3(0.0f, 0.0f, 1.0f));
+		pad_transform = glm::rotate(pad_transform, 1.5707963f, glm::vec3(1.0f, 0.0f, 0.0f));
+		pad_transform = glm::scale(pad_transform, glm::vec3(pad.size * 0.75f, 0.08f, pad.size));
+		MeshData coloured_pad = unit_pad;
+		glm::vec3 shade = pad_colour * shape_random.next_range(0.9f, 1.1f);
+		for (MeshVertex &pad_vertex : coloured_pad.vertices) pad_vertex.colour = shade;
+		cactus_mesh.append_mesh(coloured_pad, pad_transform);
+		// Red fruit on upper edge of some pads
+		if (shape_random.next_unit_float() > 0.5f) {
+			glm::vec3 fruit_position = glm::vec3(pad_transform * glm::vec4(0.0f, 0.0f, -0.5f, 1.0f));
+			add_prism(cactus_mesh, fruit_position, 6, 0.04f, 0.05f, 0.08f, glm::vec3(0.75f, 0.22f, 0.3f), 1.0f);
+		}
+	}
+	return cactus_mesh;
+}
+}
+
+namespace prop_meshes {
+}

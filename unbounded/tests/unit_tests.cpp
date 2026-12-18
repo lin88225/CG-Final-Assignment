@@ -4,6 +4,7 @@
 #include <core/hash_noise.h>
 #include <core/third_person_camera.h>
 #include <world/world_definitions.h>
+#include <world/procedural_meshes.h>
 #include <character/idle_fidget.h>
 #include <core/resource_paths.h>
 
@@ -157,7 +158,7 @@ void test_idle_fidgets()
 void test_world_sequence()
 {
 	std::vector<WorldDefinition> world_sequence = build_world_sequence();
-	std::vector<std::string> expected_names = {};
+	std::vector<std::string> expected_names = { "desert" };
 	check(world_sequence.size() == expected_names.size(), "every world is in sequence");
 	for (size_t world_index = 0; world_index < std::min(world_sequence.size(), expected_names.size()); ++world_index) {
 		check(world_sequence[world_index].world_name == expected_names[world_index], "world " + std::to_string(world_index) + " is " + expected_names[world_index]);

@@ -247,6 +247,7 @@ void FramePipeline::load_programs()
 	ssao_blur_program = load_program("fullscreen.vert", "ssao_blur.frag");
 	composite_program = load_program("fullscreen.vert", "composite.frag");
 	character_pixelate_program = load_program("fullscreen.vert", "character_pixelate.frag");
+	particle_program = load_program("particles.vert", "particles.frag");
 	bloom_bright_program = load_program("fullscreen.vert", "bloom_bright.frag");
 	bloom_blur_program = load_program("fullscreen.vert", "bloom_blur.frag");
 	final_output_program = load_program("fullscreen.vert", "final_output.frag");
@@ -500,6 +501,32 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 			glBindFramebuffer(GL_FRAMEBUFFER, combined_framebuffer);
 		}
 	}
+
+	// Pass 6: trail marks multiply frame, then weather particles, both depth tested without writing
+	glEnable(GL_DEPTH_TEST);
+	glDepthFunc(GL_LEQUAL);
+	glEnable(GL_BLEND);
+	glEnable(GL_BLEND);
+
+	if (world.particle_style != ParticleStyle::none && world.particle_count > 0) {
+		glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		glm::mat4 inverse_view = glm::inverse(frame_inputs.view_matrix);
+		glUseProgram(particle_program);
+		set_uniform(particle_program, "view_projection", view_projection);
+		set_uniform(particle_program, "camera_position", frame_inputs.camera_position);
+		set_uniform(particle_program, "camera_right", glm::vec3(inverse_view[0]));
+		set_uniform(particle_program, "camera_up", glm::vec3(inverse_view[1]));
+		set_uniform(particle_program, "time_seconds", frame_inputs.time_seconds);
+		set_uniform(particle_program, "particle_style", static_cast<int>(world.particle_style));
+		set_uniform(particle_program, "particle_colour", world.particle_colour);
+		set_uniform(particle_program, "wind_direction", world.wind_direction);
+		glBindVertexArray(empty_vertex_array);
+		glDrawArraysInstanced(GL_TRIANGLES, 0, 6, world.particle_count);
+		glBindVertexArray(0);
+	}
+	glDisable(GL_BLEND);
+	glDepthFunc(GL_LESS);
+	glDisable(GL_DEPTH_TEST);
 
 	// Pass 7: bloom at half resolution
 	glViewport(0, 0, internal_width / 2, internal_height / 2);

@@ -49,6 +49,24 @@ void WorldStreamer::begin_world(const WorldDefinition *world_definition, uint32_
 		}
 	}
 
+	drifting_objects.clear();
+	drifting_prop_index = -1;
+	if (world_definition->drifting_prop_count > 0) {
+		drifting_prop_index = catalogue->index_of(world_definition->drifting_prop_name);
+		if (drifting_prop_index >= 0) {
+			used_prop_indices.push_back(drifting_prop_index);
+		}
+		SeededRandom drift_random(active_seed ^ 0xabcdU);
+		for (int object_index = 0; object_index < world_definition->drifting_prop_count; ++object_index) {
+			DriftingObject new_object;
+			new_object.local_position = glm::vec3(drift_random.next_range(-30.0f, 30.0f), 0.0f, drift_random.next_range(-40.0f, 10.0f));
+			new_object.roll_angle = drift_random.next_range(0.0f, 6.28f);
+			new_object.speed = drift_random.next_range(1.5f, 3.5f);
+			new_object.bounce_phase = drift_random.next_range(0.0f, 6.28f);
+			drifting_objects.push_back(new_object);
+		}
+	}
+
 	instance_lists_dirty = true;
 	static_geometry_version++;
 	ensure_chunks_around(glm::vec3(0.0f));
@@ -356,12 +374,32 @@ glm::vec3 WorldStreamer::update(glm::vec3 player_local_position, float delta_sec
 			origin_chunk_z += shift_chunks_z;
 			origin_shift = glm::vec3(-shift_chunks_x * chunk_size, 0.0f, -shift_chunks_z * chunk_size);
 			player_local_position += origin_shift;
+			for (DriftingObject &drifting_object : drifting_objects) {
+				drifting_object.local_position += origin_shift;
+			}
 			instance_lists_dirty = true;
 			static_geometry_version++;
 		}
 	}
 	ensure_chunks_around(player_local_position);
 
+	// Rolling objects move downwind and wrap round player
+	if (active_world && drifting_prop_index >= 0) {
+		glm::vec3 wind_direction = active_world->wind_direction;
+		for (DriftingObject &drifting_object : drifting_objects) {
+			drifting_object.local_position += wind_direction * drifting_object.speed * delta_seconds;
+			drifting_object.roll_angle += drifting_object.speed * delta_seconds / 0.35f;
+			drifting_object.bounce_phase += delta_seconds * drifting_object.speed * 1.7f;
+			glm::vec3 offset_from_player = drifting_object.local_position - player_local_position;
+			offset_from_player.y = 0.0f;
+			if (glm::length(offset_from_player) > 45.0f) {
+				// Respawn upwind at a random side offset
+				glm::vec3 side_direction(-wind_direction.z, 0.0f, wind_direction.x);
+				float side_amount = std::fmod(drifting_object.bounce_phase * 13.7f, 60.0f) - 30.0f;
+				drifting_object.local_position = player_local_position - wind_direction * 40.0f + side_direction * side_amount;
+			}
+		}
+	}
 	return origin_shift;
 }
 
@@ -405,6 +443,22 @@ void WorldStreamer::upload_instances()
 			}
 		}
 		instance_lists_dirty = false;
+	}
+	// Drifting objects move every frame, so their list is rebuilt every frame
+	if (drifting_prop_index >= 0) {
+		std::vector<InstanceData> drifting_instances;
+		drifting_matrices.clear();
+		glm::vec3 roll_axis = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), active_world->wind_direction));
+		for (const DriftingObject &drifting_object : drifting_objects) {
+			float bounce_height = std::fabs(std::sin(drifting_object.bounce_phase)) * 0.35f;
+			glm::vec3 object_position = drifting_object.local_position;
+			object_position.y = ground_height_at(object_position.x, object_position.z) + 0.32f + bounce_height;
+			glm::mat4 object_matrix = glm::translate(glm::mat4(1.0f), object_position);
+			object_matrix = glm::rotate(object_matrix, drifting_object.roll_angle, roll_axis);
+			drifting_instances.push_back({ object_matrix, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) });
+			drifting_matrices.push_back(object_matrix);
+		}
+		catalogue->at(drifting_prop_index).gpu_mesh.set_instances(drifting_instances);
 	}
 }
 

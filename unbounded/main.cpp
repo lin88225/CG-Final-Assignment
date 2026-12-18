@@ -105,27 +105,6 @@ void scroll_callback(GLFWwindow *window, double offset_x, double offset_y);
 void mouse_button_callback(GLFWwindow *window, int button, int action, int mods);
 void cursor_callback(GLFWwindow *window, double cursor_x, double cursor_y);
 
-// Stand in until worlds arrive: open ground under a low sun
-WorldDefinition make_test_ground_world()
-{
-	WorldDefinition test_world;
-	test_world.world_name = "test ground";
-	test_world.sky_zenith_colour = glm::vec3(0.34f, 0.44f, 0.72f);
-	test_world.sky_horizon_colour = glm::vec3(0.82f, 0.58f, 0.5f);
-	test_world.fog_colour = glm::vec3(0.8f, 0.56f, 0.48f);
-	test_world.fog_density = 0.016f;
-	test_world.key_light_direction = glm::normalize(glm::vec3(0.4f, 0.6f, -0.5f));
-	test_world.key_light_colour = glm::vec3(2.2f, 1.85f, 1.5f);
-	test_world.celestial_direction = test_world.key_light_direction;
-	test_world.celestial_colour = glm::vec3(12.0f, 10.0f, 8.0f);
-	test_world.celestial_angular_radius = 0.07f;
-	test_world.ambient_sky_colour = glm::vec3(0.42f, 0.36f, 0.4f);
-	test_world.ambient_ground_colour = glm::vec3(0.38f, 0.24f, 0.18f);
-	test_world.exposure = 0.9f;
-	test_world.ground_texture = "sand";
-	return test_world;
-}
-
 const WorldDefinition &current_world()
 {
 	return application.world_sequence[application.current_world_index];
@@ -344,8 +323,6 @@ int main(int argument_count, char **argument_values)
 	application.texture_library.create_all_textures();
 	application.prop_catalogue.build_all_props();
 	application.world_sequence = build_world_sequence();
-	// No worlds yet, walk on plain ground until first one arrives
-	if (application.world_sequence.empty()) application.world_sequence.push_back(make_test_ground_world());
 	application.frame_pipeline.initialise(internal_width, internal_height);
 	application.text_overlay.initialise();
 

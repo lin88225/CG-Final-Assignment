@@ -36,6 +36,7 @@ add_executable(tracing_unbounded
 	unbounded/render/texture_library.cpp
 	unbounded/render/frame_pipeline.cpp
 	unbounded/render/text_overlay.cpp
+	unbounded/world/procedural_meshes.cpp
 	unbounded/world/world_definitions.cpp
 	unbounded/world/world_streamer.cpp
 	unbounded/character/skinned_character.cpp
@@ -70,6 +71,7 @@ add_executable(unbounded_tests
 	unbounded/render/mesh_buffer.cpp
 	unbounded/render/texture_library.cpp
 	unbounded/core/third_person_camera.cpp
+	unbounded/world/procedural_meshes.cpp
 	unbounded/world/world_definitions.cpp
 	unbounded/character/gltf_implementation.cpp
 	unbounded/character/idle_fidget.cpp

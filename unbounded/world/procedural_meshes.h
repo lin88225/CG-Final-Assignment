@@ -1,0 +1,44 @@
+#ifndef PROCEDURAL_MESHES_H
+#define PROCEDURAL_MESHES_H
+
+#include <render/mesh_buffer.h>
+
+#include <glm/glm.hpp>
+
+// Low poly building blocks, every face gets its own vertices so shading stays flat
+namespace mesh_builder {
+	// Axis aligned box, uv comes from world position times uv_per_metre so textures tile evenly
+	void add_box(MeshData &target_mesh, glm::vec3 centre, glm::vec3 half_extents, glm::vec3 face_colour, float uv_per_metre);
+
+	// Box placed by a full transform, used for tilted branches and door parts
+	void add_transformed_box(MeshData &target_mesh, const glm::mat4 &box_transform, glm::vec3 face_colour, float uv_per_metre);
+
+	// Closed prism or cone (top_radius 0) standing on y = base_height
+	void add_prism(MeshData &target_mesh, glm::vec3 base_centre, int side_count, float bottom_radius, float top_radius,
+		float prism_height, glm::vec3 face_colour, float uv_per_metre, float twist_radians = 0.0f);
+
+	// Single sided quad facing +y
+	void add_flat_quad(MeshData &target_mesh, glm::vec3 centre, glm::vec2 half_size, glm::vec3 face_colour, float uv_per_metre);
+
+	// Rough rock made from a squashed octahedron with jittered corners
+	void add_rock(MeshData &target_mesh, glm::vec3 centre, glm::vec3 radii, glm::vec3 face_colour, uint32_t shape_seed);
+
+	// Prism or cone between two points in any direction, for branches, legs and stamens
+	void add_oriented_prism(MeshData &target_mesh, glm::vec3 start_point, glm::vec3 end_point, int side_count,
+		float start_radius, float end_radius, glm::vec3 face_colour, float uv_per_metre);
+}
+
+// Props used by worlds, each function returns geometry in metres with origin at ground contact
+namespace prop_meshes {
+	MeshData build_mesa_pillar(uint32_t shape_seed);
+	MeshData build_desert_rock();
+	MeshData build_scrub_bush();
+	MeshData build_tumbleweed();
+	MeshData build_road_segment(float segment_length);
+
+	MeshData build_saguaro_cactus(uint32_t shape_seed);
+	MeshData build_barrel_cactus();
+	MeshData build_prickly_pear_cactus(uint32_t shape_seed);
+}
+
+#endif
