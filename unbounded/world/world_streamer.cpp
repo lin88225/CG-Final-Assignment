@@ -480,6 +480,75 @@ void WorldStreamer::upload_instances()
 	}
 }
 
+void WorldStreamer::append_tracer_triangles(glm::vec3 centre, float radius, uint32_t ground_material_index, std::vector<TracerTriangle> &output_triangles) const
+{
+	if (!active_world) {
+		return;
+	}
+	auto append_mesh_triangles = [&](const MeshData &mesh_data, const glm::mat4 &model_matrix, glm::vec3 instance_tint, uint32_t material_index) {
+		for (size_t index_offset = 0; index_offset + 2 < mesh_data.indices.size(); index_offset += 3) {
+			const MeshVertex &vertex_a = mesh_data.vertices[mesh_data.indices[index_offset]];
+			const MeshVertex &vertex_b = mesh_data.vertices[mesh_data.indices[index_offset + 1]];
+			const MeshVertex &vertex_c = mesh_data.vertices[mesh_data.indices[index_offset + 2]];
+			glm::vec3 albedo_tint = instance_tint * (vertex_a.colour + vertex_b.colour + vertex_c.colour) * (1.0f / 3.0f);
+			output_triangles.push_back(make_tracer_triangle(
+				glm::vec3(model_matrix * glm::vec4(vertex_a.position, 1.0f)),
+				glm::vec3(model_matrix * glm::vec4(vertex_b.position, 1.0f)),
+				glm::vec3(model_matrix * glm::vec4(vertex_c.position, 1.0f)),
+				vertex_a.texture_coordinate, vertex_b.texture_coordinate, vertex_c.texture_coordinate,
+				albedo_tint, material_index));
+		}
+	};
+
+	for (const FixedPlacement &fixed_placement : active_world->fixed_placements) {
+		int prop_index = catalogue->index_of(fixed_placement.prop_name);
+		if (prop_index >= 0) {
+			append_mesh_triangles(catalogue->at(prop_index).mesh_data, fixed_placement_local_matrix(fixed_placement), fixed_placement.tint, static_cast<uint32_t>(prop_index));
+		}
+	}
+	for (const auto &world_chunk : chunk_list) {
+		glm::vec3 chunk_offset = chunk_local_offset(*world_chunk);
+		glm::vec3 chunk_centre = chunk_offset + glm::vec3(chunk_size * 0.5f, 0.0f, chunk_size * 0.5f);
+		glm::mat4 chunk_translation = glm::translate(glm::mat4(1.0f), chunk_offset);
+		glm::vec2 horizontal_gap(chunk_centre.x - centre.x, chunk_centre.z - centre.z);
+		// Ground of every loaded chunk goes in, so reflections and bounce light see whole terrain out to fog
+		if (!active_world->hide_streamed_ground) append_mesh_triangles(world_chunk->ground_mesh_data, chunk_translation, glm::vec3(1.0f), ground_material_index);
+		for (const ChunkPropPlacement &placement : world_chunk->placements) {
+			const CatalogueProp &catalogue_prop = catalogue->at(placement.prop_index);
+			glm::vec3 placement_position = chunk_offset + placement.chunk_relative_position;
+			glm::vec2 placement_gap(placement_position.x - centre.x, placement_position.z - centre.z);
+			float scale_bound = glm::length(glm::vec3(placement.chunk_relative_matrix[0]));
+			if (glm::length(placement_gap) < radius + catalogue_prop.bounding_radius * scale_bound) {
+				// Tracer uses cheap stand in beyond ten metres, fog hides difference
+				int traced_prop_index = placement.prop_index;
+				if (catalogue_prop.distant_variant_index >= 0 && glm::length(placement_gap) > 10.0f) traced_prop_index = catalogue_prop.distant_variant_index;
+				append_mesh_triangles(catalogue->at(traced_prop_index).mesh_data, chunk_translation * placement.chunk_relative_matrix, placement.tint, static_cast<uint32_t>(traced_prop_index));
+			}
+		}
+	}
+}
+
+void WorldStreamer::append_drifting_tracer_triangles(std::vector<TracerTriangle> &output_triangles) const
+{
+	if (drifting_prop_index < 0) {
+		return;
+	}
+	const MeshData &mesh_data = catalogue->at(drifting_prop_index).mesh_data;
+	for (const glm::mat4 &object_matrix : drifting_matrices) {
+		for (size_t index_offset = 0; index_offset + 2 < mesh_data.indices.size(); index_offset += 3) {
+			const MeshVertex &vertex_a = mesh_data.vertices[mesh_data.indices[index_offset]];
+			const MeshVertex &vertex_b = mesh_data.vertices[mesh_data.indices[index_offset + 1]];
+			const MeshVertex &vertex_c = mesh_data.vertices[mesh_data.indices[index_offset + 2]];
+			output_triangles.push_back(make_tracer_triangle(
+				glm::vec3(object_matrix * glm::vec4(vertex_a.position, 1.0f)),
+				glm::vec3(object_matrix * glm::vec4(vertex_b.position, 1.0f)),
+				glm::vec3(object_matrix * glm::vec4(vertex_c.position, 1.0f)),
+				vertex_a.texture_coordinate, vertex_b.texture_coordinate, vertex_c.texture_coordinate,
+				vertex_a.colour, static_cast<uint32_t>(drifting_prop_index)));
+		}
+	}
+}
+
 glm::vec3 WorldStreamer::push_out_of_props(glm::vec3 local_position, float body_radius) const
 {
 	if (!active_world || !catalogue) {

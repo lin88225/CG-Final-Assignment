@@ -4,6 +4,7 @@
 #include <core/hash_noise.h>
 #include <core/third_person_camera.h>
 #include <raytrace/bounding_volume_hierarchy.h>
+#include <raytrace/cpu_ray_tracer.h>
 #include <world/door_portal.h>
 #include <world/trace_trail.h>
 #include <world/world_definitions.h>
@@ -156,6 +157,69 @@ void test_bvh_matches_brute_force()
 	if (brute_force_closest(triangles, downward_ray, unused_distance)) {
 		check(!hierarchy.intersect_any(downward_ray, 1e30f, &blocks_light), "material without shadow lets shadow ray through");
 	}
+}
+
+void test_cpu_ray_tracer_runs_threaded()
+{
+	// Ground quad under a sky, camera looking down at it
+	auto static_triangles = std::make_shared<std::vector<TracerTriangle>>();
+	glm::vec3 corners[4] = { glm::vec3(-20, 0, -20), glm::vec3(20, 0, -20), glm::vec3(20, 0, 20), glm::vec3(-20, 0, 20) };
+	static_triangles->push_back(make_tracer_triangle(corners[0], corners[2], corners[1], glm::vec2(0), glm::vec2(1, 1), glm::vec2(1, 0), glm::vec3(0.8f), 0U));
+	static_triangles->push_back(make_tracer_triangle(corners[0], corners[3], corners[2], glm::vec2(0), glm::vec2(0, 1), glm::vec2(1, 1), glm::vec3(0.8f), 0U));
+
+	auto scene_snapshot = std::make_shared<TracerSceneSnapshot>();
+	scene_snapshot->static_triangles = static_triangles;
+	scene_snapshot->static_geometry_version = 1;
+	scene_snapshot->materials.push_back(TracerMaterial());
+	TracerFrameSettings &frame_settings = scene_snapshot->frame_settings;
+	frame_settings.camera_position = glm::vec3(0.0f, 3.0f, 6.0f);
+	glm::mat4 projection_matrix = glm::perspective(glm::radians(60.0f), 4.0f / 3.0f, 0.1f, 300.0f);
+	glm::mat4 view_matrix = glm::lookAt(frame_settings.camera_position, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+	frame_settings.inverse_view_projection = glm::inverse(projection_matrix * view_matrix);
+	frame_settings.key_light_direction = glm::normalize(glm::vec3(0.3f, 1.0f, 0.2f));
+	frame_settings.key_light_colour = glm::vec3(2.0f);
+	frame_settings.ambient_sky_colour = glm::vec3(0.4f);
+	frame_settings.ambient_ground_colour = glm::vec3(0.2f);
+	frame_settings.sky_zenith_colour = glm::vec3(0.1f, 0.2f, 0.6f);
+	frame_settings.sky_horizon_colour = glm::vec3(0.6f, 0.7f, 0.9f);
+	frame_settings.celestial_direction = frame_settings.key_light_direction;
+	frame_settings.celestial_colour = glm::vec3(3.0f);
+	frame_settings.fog_colour = glm::vec3(0.5f);
+
+	CpuRayTracer ray_tracer;
+	ray_tracer.start(64, 48);
+	check(ray_tracer.worker_count() >= 1, "tracer has at least one worker thread");
+	ray_tracer.submit_snapshot(scene_snapshot, true);
+	std::vector<glm::vec3> traced_pixels;
+	int samples_per_pixel = 0;
+	bool image_ready = false;
+	auto start_time = std::chrono::steady_clock::now();
+	while (!image_ready && std::chrono::steady_clock::now() - start_time < std::chrono::seconds(10)) {
+		int image_width = 0, image_height = 0;
+		image_ready = ray_tracer.take_finished_image(traced_pixels, samples_per_pixel, image_width, image_height);
+		if (!image_ready) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	ray_tracer.stop();
+	check(image_ready, "tracer delivers an image within 10 s");
+	check(traced_pixels.size() == 64u * 48u, "image has 64 by 48 pixels");
+	bool all_finite = true;
+	float brightness_sum = 0.0f;
+	for (const glm::vec3 &pixel : traced_pixels) {
+		all_finite = all_finite && std::isfinite(pixel.r) && std::isfinite(pixel.g) && std::isfinite(pixel.b) && pixel.r >= 0.0f;
+		brightness_sum += pixel.r + pixel.g + pixel.b;
+	}
+	check(all_finite, "every traced pixel is finite and not negative");
+	check(brightness_sum > 0.0f, "lit ground and sky make a non black image");
+
+	// Stopping while a frame is in flight must not hang, worker threads are shared across frames
+	for (int cycle_index = 0; cycle_index < 5; ++cycle_index) {
+		CpuRayTracer cycling_tracer;
+		cycling_tracer.start(48, 36);
+		cycling_tracer.submit_snapshot(scene_snapshot, true);
+		std::this_thread::sleep_for(std::chrono::milliseconds(3 * cycle_index));
+		cycling_tracer.stop();
+	}
+	check(true, "tracer starts and stops five times with frames in flight");
 }
 
 void test_door_crossing()
@@ -339,6 +403,7 @@ int main()
 {
 	run_test("hash and noise are deterministic and smooth", test_hash_noise);
 	run_test("BVH matches brute force", test_bvh_matches_brute_force);
+	run_test("CPU ray tracer runs on threads", test_cpu_ray_tracer_runs_threaded);
 	run_test("door crossing", test_door_crossing);
 	run_test("trace trail and water wakes", test_trace_trail);
 	run_test("third person camera", test_camera_follows_player);

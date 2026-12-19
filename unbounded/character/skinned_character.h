@@ -73,6 +73,10 @@ public:
 	// Puts feet at y = 0, faces -z and scales to target height
 	const glm::mat4 &normalisation_matrix() const { return model_normalisation; }
 
+	// CPU skinning for ray tracer, one material per primitive starting at first_material_index
+	void append_tracer_triangles(const glm::mat4 &model_matrix, uint32_t first_material_index, std::vector<TracerTriangle> &output_triangles) const;
+	void append_tracer_materials(std::vector<TracerMaterial> &output_materials) const;
+
 	float walk_clip_duration() const;
 	// Plays a clip once over current pose, used for pushing doors open
 	bool play_one_shot(const std::string &clip_name_part);

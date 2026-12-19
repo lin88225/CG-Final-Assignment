@@ -61,6 +61,12 @@ public:
 	glm::vec3 chunk_local_offset(const WorldChunk &world_chunk) const;
 	const std::vector<int> &props_in_use() const { return used_prop_indices; }
 
+	// Appends triangles near a point for ray tracer
+	void append_tracer_triangles(glm::vec3 centre, float radius, uint32_t ground_material_index, std::vector<TracerTriangle> &output_triangles) const;
+
+	// Rolling objects for ray tracer, positions from last upload_instances call
+	void append_drifting_tracer_triangles(std::vector<TracerTriangle> &output_triangles) const;
+
 	uint64_t geometry_version() const { return static_geometry_version; }
 	glm::dvec2 absolute_origin() const;
 

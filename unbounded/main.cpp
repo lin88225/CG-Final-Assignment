@@ -6,6 +6,7 @@
 #include <character/skinned_character.h>
 #include <core/resource_paths.h>
 #include <core/third_person_camera.h>
+#include <raytrace/cpu_ray_tracer.h>
 #include <render/frame_pipeline.h>
 #include <render/text_overlay.h>
 #include <core/hash_noise.h>
@@ -53,6 +54,7 @@ struct ApplicationState {
 	TraceTrail trace_trail;
 	DoorPortal exit_door;
 	DoorPortal entry_door;
+	CpuRayTracer ray_tracer;
 
 	// Player
 	glm::vec3 player_position = glm::vec3(0.0f);
@@ -76,6 +78,8 @@ struct ApplicationState {
 	// Toggles
 	RenderToggles render_toggles;
 	bool show_frame_rate = true;
+	bool tracing_enabled = true;
+	bool trace_full_resolution = false;
 	int benchmark_exit_code = 0;
 
 	// Mouse buttons held, right drag steers, both walk forward, middle walks back
@@ -87,6 +91,19 @@ struct ApplicationState {
 	bool mouse_dragging = false;
 	double last_cursor_x = 0.0, last_cursor_y = 0.0;
 	float seconds_since_orbit_input = 10.0f;
+
+	// Ray tracer bridge
+	GLuint traced_texture = 0;
+	int traced_texture_width = 0, traced_texture_height = 0;
+	int traced_samples_per_pixel = 0;
+	std::vector<glm::vec3> traced_pixels;
+	std::shared_ptr<const std::vector<TracerTriangle>> gathered_static_triangles;
+	uint64_t gathered_streamer_version = 0;
+	uint64_t tracer_static_version = 0;
+	glm::vec3 gather_centre = glm::vec3(1e9f);
+	std::vector<TracerMaterial> tracer_materials;
+	glm::mat4 last_submitted_view_projection = glm::mat4(0.0f);
+	bool tracer_waiting_for_snapshot = true;
 
 	// Frame timing
 	float frames_per_second = 0.0f;
@@ -118,6 +135,28 @@ const WorldDefinition &current_world()
 glm::vec3 forward_from_yaw(float yaw_radians)
 {
 	return glm::vec3(-std::sin(yaw_radians), 0.0f, -std::cos(yaw_radians));
+}
+
+void rebuild_tracer_materials()
+{
+	application.tracer_materials.clear();
+	for (size_t prop_index = 0; prop_index < application.prop_catalogue.size(); ++prop_index) {
+		const CatalogueProp &catalogue_prop = application.prop_catalogue.at(static_cast<int>(prop_index));
+		TracerMaterial prop_material;
+		prop_material.albedo_image = application.texture_library.get(catalogue_prop.material.texture_name).cpu_image;
+		prop_material.emissive_strength = catalogue_prop.material.emissive_strength;
+		prop_material.mirror_reflectivity = catalogue_prop.material.mirror_reflectivity;
+		prop_material.casts_shadow = catalogue_prop.material.casts_shadow;
+		application.tracer_materials.push_back(prop_material);
+	}
+	// Ground material follows props
+	TracerMaterial ground_material;
+	ground_material.albedo_image = application.texture_library.get(current_world().ground_texture).cpu_image;
+	ground_material.mirror_reflectivity = current_world().ground_mirror_reflectivity;
+	ground_material.is_open_water = current_world().ground_is_open_water;
+	application.tracer_materials.push_back(ground_material);
+	application.player_character.append_tracer_materials(application.tracer_materials);
+	// Weather particles last: flat lit colour like particles.frag, and they never block light
 }
 
 void enter_world(int world_index)
@@ -159,6 +198,9 @@ void enter_world(int world_index)
 	// Limits first, so snapped eye already sits inside room
 	application.follow_camera.snap_behind(application.player_position, application.player_yaw);
 
+	rebuild_tracer_materials();
+	application.gather_centre = glm::vec3(1e9f);
+	application.tracer_waiting_for_snapshot = true;
 	std::cout << "Entered world " << world.world_name << std::endl;
 }
 
@@ -179,6 +221,7 @@ void apply_origin_shift(glm::vec3 origin_shift)
 	application.trace_trail.apply_origin_shift(origin_shift);
 	application.exit_door.apply_origin_shift(origin_shift);
 	application.entry_door.apply_origin_shift(origin_shift);
+	application.gather_centre += origin_shift;
 }
 
 glm::mat4 character_model_matrix()
@@ -332,6 +375,118 @@ float update_transition(float delta_seconds)
 	return 0.0f;
 }
 
+void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_matrix)
+{
+	application.ray_tracer.set_paused(!application.tracing_enabled);
+	if (!application.tracing_enabled) {
+		return;
+	}
+	// Collect finished image first, a new snapshot goes out only once tracer is free
+	int finished_samples = 0;
+	int trace_width = 0, trace_height = 0;
+	if (application.ray_tracer.take_finished_image(application.traced_pixels, finished_samples, trace_width, trace_height)) {
+		if (application.traced_pixels.size() == static_cast<size_t>(trace_width) * trace_height) {
+			glBindTexture(GL_TEXTURE_2D, application.traced_texture);
+			if (trace_width != application.traced_texture_width || trace_height != application.traced_texture_height) {
+				glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, trace_width, trace_height, 0, GL_RGB, GL_FLOAT, application.traced_pixels.data());
+				application.traced_texture_width = trace_width;
+				application.traced_texture_height = trace_height;
+			} else {
+				glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, trace_width, trace_height, GL_RGB, GL_FLOAT, application.traced_pixels.data());
+			}
+			application.traced_samples_per_pixel = finished_samples;
+		}
+		application.tracer_waiting_for_snapshot = true;
+	}
+
+	glm::mat4 view_projection = projection_matrix * view_matrix;
+	bool camera_moved = false;
+	for (int column_index = 0; column_index < 4 && !camera_moved; ++column_index) {
+		glm::vec4 column_gap = view_projection[column_index] - application.last_submitted_view_projection[column_index];
+		camera_moved = glm::dot(column_gap, column_gap) > 1e-8f;
+	}
+	if (!application.tracer_waiting_for_snapshot && !camera_moved) {
+		return;
+	}
+
+	// Static triangles regathered when chunks change or player wanders from last centre
+	const float gather_radius = current_world().tracer_gather_radius;
+	glm::vec3 gather_gap = application.player_position - application.gather_centre;
+	gather_gap.y = 0.0f;
+	if (application.world_streamer.geometry_version() != application.gathered_streamer_version || glm::length(gather_gap) > 7.0f) {
+		auto static_triangles = std::make_shared<std::vector<TracerTriangle>>();
+		application.world_streamer.append_tracer_triangles(application.player_position, gather_radius,
+			static_cast<uint32_t>(application.prop_catalogue.size()), *static_triangles);
+		application.gathered_static_triangles = static_triangles;
+		application.gathered_streamer_version = application.world_streamer.geometry_version();
+		application.gather_centre = application.player_position;
+		application.tracer_static_version++;
+	}
+
+	auto scene_snapshot = std::make_shared<TracerSceneSnapshot>();
+	scene_snapshot->static_triangles = application.gathered_static_triangles;
+	scene_snapshot->static_geometry_version = application.tracer_static_version;
+	scene_snapshot->materials = application.tracer_materials;
+
+	// Dynamic geometry: character, doors and rolling objects
+	uint32_t character_material_base = static_cast<uint32_t>(application.prop_catalogue.size() + 1);
+	application.player_character.append_tracer_triangles(character_model_matrix(), character_material_base, scene_snapshot->dynamic_triangles);
+	application.world_streamer.append_drifting_tracer_triangles(scene_snapshot->dynamic_triangles);
+	for (const DoorPortal *door : { &application.exit_door, &application.entry_door }) {
+		if (!door->is_visible()) continue;
+		const char *door_part_names[3] = { "door_frame", "door_leaf", "door_light" };
+		glm::mat4 door_part_matrices[3] = { door->frame_matrix(), door->leaf_matrix(), door->light_matrix() };
+		for (int part_index = 0; part_index < 3; ++part_index) {
+			if (part_index == 2 && door->open_fraction() < 0.01f) continue;
+			int prop_index = application.prop_catalogue.index_of(door_part_names[part_index]);
+			const MeshData &part_mesh = application.prop_catalogue.at(prop_index).mesh_data;
+			for (size_t index_offset = 0; index_offset + 2 < part_mesh.indices.size(); index_offset += 3) {
+				const MeshVertex &vertex_a = part_mesh.vertices[part_mesh.indices[index_offset]];
+				const MeshVertex &vertex_b = part_mesh.vertices[part_mesh.indices[index_offset + 1]];
+				const MeshVertex &vertex_c = part_mesh.vertices[part_mesh.indices[index_offset + 2]];
+				scene_snapshot->dynamic_triangles.push_back(make_tracer_triangle(
+					glm::vec3(door_part_matrices[part_index] * glm::vec4(vertex_a.position, 1.0f)),
+					glm::vec3(door_part_matrices[part_index] * glm::vec4(vertex_b.position, 1.0f)),
+					glm::vec3(door_part_matrices[part_index] * glm::vec4(vertex_c.position, 1.0f)),
+					vertex_a.texture_coordinate, vertex_b.texture_coordinate, vertex_c.texture_coordinate,
+					vertex_a.colour, static_cast<uint32_t>(prop_index)));
+			}
+		}
+	}
+
+	const WorldDefinition &world = current_world();
+	TracerFrameSettings &frame_settings = scene_snapshot->frame_settings;
+	frame_settings.camera_position = application.follow_camera.eye_position;
+	frame_settings.inverse_view_projection = glm::inverse(view_projection);
+	frame_settings.key_light_direction = world.key_light_direction;
+	frame_settings.key_light_colour = world.key_light_colour;
+	frame_settings.key_light_angular_radius = std::max(0.03f, world.celestial_angular_radius);
+	frame_settings.ambient_sky_colour = world.ambient_sky_colour;
+	frame_settings.ambient_ground_colour = world.ambient_ground_colour;
+	frame_settings.sky_zenith_colour = world.sky_zenith_colour;
+	frame_settings.sky_horizon_colour = world.sky_horizon_colour;
+	frame_settings.celestial_direction = world.celestial_direction;
+	frame_settings.celestial_colour = world.celestial_colour;
+	frame_settings.celestial_angular_radius = world.celestial_angular_radius;
+	frame_settings.fog_colour = world.fog_colour;
+	frame_settings.fog_density = world.fog_density;
+	frame_settings.cloud_coverage = world.cloud_coverage;
+	frame_settings.cloud_lit_colour = world.cloud_lit_colour;
+	frame_settings.cloud_shadow_colour = world.cloud_shadow_colour;
+	frame_settings.time_seconds = application.elapsed_seconds;
+	frame_settings.water_horizon_enabled = world.ground_is_open_water;
+	frame_settings.water_albedo = world.ground_tint;
+	frame_settings.water_reflectivity = world.ground_mirror_reflectivity;
+	frame_settings.ground_material_index = static_cast<uint32_t>(application.prop_catalogue.size());
+	frame_settings.point_light_position = world.point_light_position;
+	frame_settings.point_light_colour = world.point_light_colour;
+	frame_settings.point_light_range = world.point_light_range;
+
+	application.ray_tracer.submit_snapshot(scene_snapshot, camera_moved);
+	application.last_submitted_view_projection = view_projection;
+	application.tracer_waiting_for_snapshot = false;
+}
+
 void draw_overlay_text(int framebuffer_width, int framebuffer_height)
 {
 	TextOverlay &text_overlay = application.text_overlay;
@@ -340,6 +495,12 @@ void draw_overlay_text(int framebuffer_width, int framebuffer_height)
 	if (application.show_frame_rate) {
 		std::ostringstream overlay_text;
 		overlay_text << std::fixed << std::setprecision(1) << "FPS " << application.frames_per_second << "  " << application.frame_milliseconds << " MS";
+		if (application.tracing_enabled) {
+			overlay_text << "\nRAY " << application.ray_tracer.traced_frames_per_second() << " FPS  SPP " << application.traced_samples_per_pixel
+				<< "  TRIS " << application.ray_tracer.static_triangle_count() << "  THREADS " << application.ray_tracer.worker_count();
+		} else {
+			overlay_text << "\nRAY OFF";
+		}
 		overlay_text << "\nWORLD " << current_world().world_name << "  WALKED " << static_cast<int>(application.trace_trail.total_distance_walked) << " M";
 		text_overlay.add_text(overlay_text.str(), glm::vec2(10.0f, 10.0f), pixel_scale);
 	}
@@ -383,9 +544,15 @@ void check_rendered_frame(const char *frame_label)
 void run_self_test_step()
 {
 	const int raster_frames = 20;
-	if (self_test.world_index < 0 || self_test.frames_in_world > raster_frames) {
+	if (self_test.world_index < 0 || (self_test.frames_in_world > raster_frames && (application.traced_samples_per_pixel >= 2 || self_test.frames_in_world > 600))) {
 		if (self_test.world_index >= 0) {
-			check_rendered_frame("last");
+			self_test_check(application.traced_samples_per_pixel >= 2, "ray tracer delivered an image");
+			bool traced_pixels_finite = !application.traced_pixels.empty();
+			for (const glm::vec3 &traced_pixel : application.traced_pixels) {
+				traced_pixels_finite = traced_pixels_finite && std::isfinite(traced_pixel.r) && std::isfinite(traced_pixel.g) && std::isfinite(traced_pixel.b);
+			}
+			self_test_check(traced_pixels_finite, "traced image has no NaN or infinite pixels");
+			check_rendered_frame("blended");
 		}
 		self_test.world_index++;
 		if (self_test.world_index >= static_cast<int>(application.world_sequence.size())) {
@@ -397,6 +564,9 @@ void run_self_test_step()
 		}
 		enter_world(self_test.world_index);
 		application.transition_phase = TransitionPhase::none;
+		application.tracing_enabled = false;
+		application.traced_samples_per_pixel = 0;
+		application.traced_pixels.clear();
 		self_test.frames_in_world = 0;
 		std::cout << "Self testing " << current_world().world_name << std::endl;
 	}
@@ -404,7 +574,11 @@ void run_self_test_step()
 	application.scripted_forward_input = current_world().is_infinite ? 1.0f : 0.0f;
 	if (self_test.frames_in_world == raster_frames) {
 		check_rendered_frame("raster");
+		application.tracing_enabled = true;
+		application.scripted_forward_input = 0.0f;
+		application.last_submitted_view_projection = glm::mat4(0.0f);
 	}
+	if (self_test.frames_in_world > raster_frames) application.scripted_forward_input = 0.0f;
 }
 }
 
@@ -451,6 +625,14 @@ int main(int argument_count, char **argument_values)
 	std::string character_path = resource_exists("model/character.glb") ? resolve_resource_path("model/character.glb") : resolve_resource_path("model/bot/bot.gltf");
 	application.player_character.load(character_path, 1.4f);
 
+	glGenTextures(1, &application.traced_texture);
+	glBindTexture(GL_TEXTURE_2D, application.traced_texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	application.ray_tracer.start(internal_width / 2, internal_height / 2);
+
 	enter_world(0);
 
 	double previous_time = glfwGetTime();
@@ -495,6 +677,7 @@ int main(int argument_count, char **argument_values)
 
 		glm::mat4 view_matrix = application.follow_camera.view_matrix();
 		glm::mat4 projection_matrix = glm::perspective(glm::radians(field_of_view_degrees), static_cast<float>(internal_width) / internal_height, 0.1f, 300.0f);
+		feed_ray_tracer(view_matrix, projection_matrix);
 
 		FrameInputs frame_inputs;
 		frame_inputs.world = &current_world();
@@ -510,6 +693,7 @@ int main(int argument_count, char **argument_values)
 		frame_inputs.camera_position = application.follow_camera.eye_position;
 		frame_inputs.shadow_focus = application.player_position;
 		frame_inputs.time_seconds = application.elapsed_seconds;
+		frame_inputs.traced_texture = application.tracing_enabled && application.traced_texture_width > 0 ? application.traced_texture : 0;
 		frame_inputs.fade_colour = glm::vec3(1.0f, 0.98f, 0.95f);
 		frame_inputs.fade_amount = fade_amount;
 		frame_inputs.toggles = application.render_toggles;
@@ -535,12 +719,14 @@ int main(int argument_count, char **argument_values)
 		glfwPollEvents();
 	}
 
+	application.ray_tracer.stop();
 	application.world_streamer.end_world();
 	application.player_character.release();
 	application.prop_catalogue.release_all();
 	application.texture_library.release_all();
 	application.frame_pipeline.release();
 	application.text_overlay.release();
+	glDeleteTextures(1, &application.traced_texture);
 	glfwTerminate();
 	return application.benchmark_exit_code;
 }
@@ -553,6 +739,19 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	switch (key) {
 	case GLFW_KEY_ESCAPE: glfwSetWindowShouldClose(window, GL_TRUE); break;
 	case GLFW_KEY_F: application.show_frame_rate = !application.show_frame_rate; break;
+	case GLFW_KEY_T:
+		application.tracing_enabled = !application.tracing_enabled;
+		application.traced_samples_per_pixel = 0;
+		application.tracer_waiting_for_snapshot = true;
+		application.last_submitted_view_projection = glm::mat4(0.0f);
+		break;
+	case GLFW_KEY_G: {
+		application.trace_full_resolution = !application.trace_full_resolution;
+		int divisor = application.trace_full_resolution ? 1 : 2;
+		application.ray_tracer.resize(internal_width / divisor, internal_height / divisor);
+		application.traced_samples_per_pixel = 0;
+		break;
+	}
 	case GLFW_KEY_O: application.render_toggles.ambient_occlusion_enabled = !application.render_toggles.ambient_occlusion_enabled; break;
 	case GLFW_KEY_B: application.render_toggles.bloom_enabled = !application.render_toggles.bloom_enabled; break;
 	case GLFW_KEY_K:

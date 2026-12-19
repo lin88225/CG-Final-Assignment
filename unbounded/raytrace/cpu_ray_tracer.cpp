@@ -1,0 +1,491 @@
+#include "cpu_ray_tracer.h"
+
+#include <core/hash_noise.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+namespace {
+const float pi_value = 3.14159265f;
+const int maximum_effective_samples = 64;
+
+inline float next_random_unit(uint32_t &random_state)
+{
+	random_state ^= random_state << 13;
+	random_state ^= random_state >> 17;
+	random_state ^= random_state << 5;
+	return static_cast<float>(random_state >> 8) * (1.0f / 16777216.0f);
+}
+
+TracerRay make_ray(glm::vec3 origin, glm::vec3 direction)
+{
+	TracerRay ray;
+	ray.origin = origin;
+	ray.direction = direction;
+	// Tiny guard keeps division finite on axis aligned rays
+	ray.inverse_direction = 1.0f / glm::vec3(
+		std::fabs(direction.x) > 1e-8f ? direction.x : 1e-8f,
+		std::fabs(direction.y) > 1e-8f ? direction.y : 1e-8f,
+		std::fabs(direction.z) > 1e-8f ? direction.z : 1e-8f);
+	return ray;
+}
+
+void build_tangent_frame(glm::vec3 normal, glm::vec3 &tangent, glm::vec3 &bitangent)
+{
+	glm::vec3 helper_axis = std::fabs(normal.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+	tangent = glm::normalize(glm::cross(helper_axis, normal));
+	bitangent = glm::cross(normal, tangent);
+}
+
+// Same hash, noise and cloud maths as sky_common.glsl
+float sky_hash_unit(int lattice_x, int lattice_y)
+{
+	uint32_t hashed_value = static_cast<uint32_t>(lattice_x) * 0x8da6b343u ^ static_cast<uint32_t>(lattice_y) * 0xd8163841u;
+	hashed_value ^= hashed_value >> 16;
+	hashed_value *= 0x7feb352du;
+	hashed_value ^= hashed_value >> 15;
+	hashed_value *= 0x846ca68bu;
+	hashed_value ^= hashed_value >> 16;
+	return static_cast<float>(hashed_value & 0xffffffu) / 16777215.0f;
+}
+
+float sky_value_noise(glm::vec2 position)
+{
+	glm::vec2 cell = glm::floor(position);
+	glm::vec2 fraction = position - cell;
+	glm::vec2 fade = fraction * fraction * (3.0f - 2.0f * fraction);
+	int cell_x = static_cast<int>(cell.x), cell_y = static_cast<int>(cell.y);
+	float corner_00 = sky_hash_unit(cell_x, cell_y);
+	float corner_10 = sky_hash_unit(cell_x + 1, cell_y);
+	float corner_01 = sky_hash_unit(cell_x, cell_y + 1);
+	float corner_11 = sky_hash_unit(cell_x + 1, cell_y + 1);
+	return glm::mix(glm::mix(corner_00, corner_10, fade.x), glm::mix(corner_01, corner_11, fade.x), fade.y);
+}
+
+float cloud_density(glm::vec2 position)
+{
+	float density_sum = 0.0f;
+	float amplitude = 0.5f;
+	for (int octave_index = 0; octave_index < 4; ++octave_index) {
+		density_sum += amplitude * sky_value_noise(position);
+		position = position * 2.03f + glm::vec2(17.1f, 9.3f);
+		amplitude *= 0.5f;
+	}
+	return density_sum / 0.9375f;
+}
+
+float smooth_step_between(float edge_low, float edge_high, float value)
+{
+	float unit_value = std::clamp((value - edge_low) / (edge_high - edge_low), 0.0f, 1.0f);
+	return unit_value * unit_value * (3.0f - 2.0f * unit_value);
+}
+
+float cloud_bank_density(glm::vec3 view_direction, const TracerFrameSettings &frame_settings)
+{
+	glm::vec2 horizontal(view_direction.x + 1e-5f, view_direction.z + 1e-5f);
+	float height = std::max(view_direction.y, 0.0f);
+	glm::vec2 noise_position = glm::normalize(horizontal) * (2.6f + height * 2.6f) + glm::vec2(frame_settings.time_seconds * 0.004f, 0.0f);
+	return cloud_density(noise_position) - height * 0.7f;
+}
+
+glm::vec3 add_clouds(glm::vec3 base_colour, glm::vec3 view_direction, const TracerFrameSettings &frame_settings)
+{
+	if (frame_settings.cloud_coverage <= 0.0f || view_direction.y <= 0.0f) return base_colour;
+	float threshold = 1.0f - frame_settings.cloud_coverage;
+	float density = cloud_bank_density(view_direction, frame_settings);
+	float cloud_mask = smooth_step_between(threshold, threshold + 0.02f, density);
+	float density_above = cloud_bank_density(glm::normalize(view_direction + glm::vec3(0.0f, 0.025f, 0.0f)), frame_settings);
+	glm::vec3 cloud_colour = density_above < density - 0.012f ? frame_settings.cloud_lit_colour : frame_settings.cloud_shadow_colour;
+	float base_fade = smooth_step_between(0.0f, 0.03f, view_direction.y);
+	return glm::mix(base_colour, cloud_colour, cloud_mask * base_fade);
+}
+
+glm::vec3 sky_above_horizon(glm::vec3 view_direction, const TracerFrameSettings &frame_settings)
+{
+	float elevation = std::clamp(view_direction.y, -0.2f, 1.0f);
+	glm::vec3 gradient_colour = glm::mix(frame_settings.sky_horizon_colour, frame_settings.sky_zenith_colour, std::pow(std::max(elevation, 0.0f), 0.55f));
+	float angle_to_disc = std::acos(std::clamp(glm::dot(view_direction, frame_settings.celestial_direction), -1.0f, 1.0f));
+	float disc_radius = frame_settings.celestial_angular_radius;
+	float disc_mask = disc_radius > 0.0f ? 1.0f - smooth_step_between(disc_radius * 0.85f, disc_radius, angle_to_disc) : 0.0f;
+	float halo = std::exp(-angle_to_disc * 14.0f) * 0.05f + std::exp(-angle_to_disc * 4.0f) * 0.008f;
+	return add_clouds(gradient_colour + frame_settings.celestial_colour * (disc_mask + halo), view_direction, frame_settings);
+}
+
+// Flat water for now, swell, chop and wakes come later
+glm::vec3 water_ripple_normal(glm::vec2, float, const TracerFrameSettings &)
+{
+	return glm::vec3(0.0f, 1.0f, 0.0f);
+}
+// Same as sky_radiance in sky_common.glsl, open water worlds show water below horizon
+glm::vec3 sky_radiance(glm::vec3 view_direction, const TracerFrameSettings &frame_settings)
+{
+	if (frame_settings.water_horizon_enabled && view_direction.y < 0.0f) {
+		glm::vec3 reflected_direction = glm::reflect(view_direction, glm::vec3(0.0f, 1.0f, 0.0f));
+		reflected_direction.y = std::fabs(reflected_direction.y);
+		return glm::mix(frame_settings.water_albedo * frame_settings.ambient_sky_colour, sky_above_horizon(reflected_direction, frame_settings), frame_settings.water_reflectivity);
+	}
+	return sky_above_horizon(view_direction, frame_settings);
+}
+
+// Same hemisphere ambient as scene.frag
+glm::vec3 hemisphere_ambient(glm::vec3 direction, const TracerFrameSettings &frame_settings)
+{
+	return glm::mix(frame_settings.ambient_ground_colour, frame_settings.ambient_sky_colour, direction.y * 0.5f + 0.5f);
+}
+}
+
+void CpuRayTracer::start(int new_image_width, int new_image_height)
+{
+	width = pending_width = new_image_width;
+	height = pending_height = new_image_height;
+	accumulation_sums.assign(static_cast<size_t>(width) * height, glm::vec3(0.0f));
+	primary_surfaces.assign(static_cast<size_t>(width) * height, PrimarySurface());
+	pixel_sample_counts.assign(static_cast<size_t>(width) * height, 0);
+	// Leave one core for raster thread
+	worker_thread_count = std::max(1, static_cast<int>(std::thread::hardware_concurrency()) - 1);
+	keep_running = true;
+	workers_shutting_down = false;
+	for (int worker_index = 0; worker_index < worker_thread_count; ++worker_index) {
+		worker_threads.emplace_back(&CpuRayTracer::worker_loop, this, worker_index);
+	}
+	tracer_thread = std::thread(&CpuRayTracer::tracer_loop, this);
+}
+
+void CpuRayTracer::stop()
+{
+	keep_running = false;
+	snapshot_ready_signal.notify_all();
+	if (tracer_thread.joinable()) tracer_thread.join();
+	{
+		std::lock_guard<std::mutex> worker_lock(worker_mutex);
+		workers_shutting_down = true;
+		worker_generation++;
+	}
+	worker_start_signal.notify_all();
+	for (std::thread &worker_thread : worker_threads) {
+		if (worker_thread.joinable()) worker_thread.join();
+	}
+	worker_threads.clear();
+}
+
+void CpuRayTracer::resize(int new_image_width, int new_image_height)
+{
+	std::lock_guard<std::mutex> snapshot_lock(snapshot_mutex);
+	pending_width = new_image_width;
+	pending_height = new_image_height;
+	pending_restart = true;
+}
+
+void CpuRayTracer::submit_snapshot(std::shared_ptr<TracerSceneSnapshot> scene_snapshot, bool restart_accumulation)
+{
+	{
+		std::lock_guard<std::mutex> snapshot_lock(snapshot_mutex);
+		pending_snapshot = std::move(scene_snapshot);
+		pending_restart = pending_restart || restart_accumulation;
+	}
+	snapshot_ready_signal.notify_one();
+}
+
+bool CpuRayTracer::take_finished_image(std::vector<glm::vec3> &output_pixels, int &samples_per_pixel, int &image_width_out, int &image_height_out)
+{
+	std::lock_guard<std::mutex> output_lock(output_mutex);
+	if (!has_unread_image) return false;
+	output_pixels = finished_pixels;
+	samples_per_pixel = finished_samples_per_pixel;
+	image_width_out = finished_width;
+	image_height_out = finished_height;
+	has_unread_image = false;
+	return true;
+}
+
+bool CpuRayTracer::find_closest_hit(const TracerRay &ray, float maximum_distance, RayHit &closest_hit) const
+{
+	bool hit_static = static_hierarchy.intersect_closest(ray, maximum_distance, closest_hit);
+	bool hit_dynamic = dynamic_hierarchy.intersect_closest(ray, closest_hit.distance, closest_hit);
+	return hit_static || hit_dynamic;
+}
+
+bool CpuRayTracer::is_occluded(const TracerRay &ray, float maximum_distance) const
+{
+	return dynamic_hierarchy.intersect_any(ray, maximum_distance, &light_blocking_by_material) || static_hierarchy.intersect_any(ray, maximum_distance, &light_blocking_by_material);
+}
+
+glm::vec3 CpuRayTracer::trace_path(TracerRay ray, const TracerSceneSnapshot &scene_snapshot, uint32_t &random_state, int bounce_depth, PrimarySurface *primary_surface) const
+{
+	const TracerFrameSettings &frame_settings = scene_snapshot.frame_settings;
+	RayHit closest_hit;
+	bool found_hit = find_closest_hit(ray, 400.0f, closest_hit);
+	float skipped_distance = 0.0f;
+
+	if (!found_hit) {
+		return sky_radiance(ray.direction, frame_settings);
+	}
+
+	const TracerTriangle &hit_triangle = *closest_hit.triangle;
+	glm::vec3 hit_position = ray.origin + ray.direction * closest_hit.distance;
+	glm::vec3 surface_normal = hit_triangle.face_normal;
+	// Two sided surfaces, normal always faces incoming ray
+	if (glm::dot(surface_normal, ray.direction) > 0.0f) surface_normal = -surface_normal;
+
+	const TracerMaterial &material = scene_snapshot.materials[std::min<size_t>(hit_triangle.material_index, scene_snapshot.materials.size() - 1)];
+	float weight_a = 1.0f - closest_hit.barycentric_u - closest_hit.barycentric_v;
+	glm::vec2 hit_uv = hit_triangle.uv_a * weight_a + hit_triangle.uv_b * closest_hit.barycentric_u + hit_triangle.uv_c * closest_hit.barycentric_v;
+	glm::vec3 albedo = hit_triangle.albedo_tint;
+	if (material.albedo_image) albedo *= material.albedo_image->sample_linear_repeat(hit_uv);
+
+	glm::vec3 offset_origin = hit_position + surface_normal * 2e-3f;
+	if (primary_surface) {
+		primary_surface->albedo = albedo;
+		primary_surface->normal = surface_normal;
+		primary_surface->distance = closest_hit.distance + skipped_distance;
+		primary_surface->has_hit = true;
+		primary_surface->is_mirror = material.mirror_reflectivity > 0.3f || material.glass_refractive_index > 0.0f;
+	}
+
+	// Direct light, soft shadow from a jittered point on sun or moon disc
+	glm::vec3 light_direction = frame_settings.key_light_direction;
+	if (frame_settings.enable_soft_shadows) {
+		glm::vec3 light_tangent, light_bitangent;
+		build_tangent_frame(light_direction, light_tangent, light_bitangent);
+		float disc_radius = std::sqrt(next_random_unit(random_state)) * std::tan(frame_settings.key_light_angular_radius);
+		float disc_angle = next_random_unit(random_state) * 2.0f * pi_value;
+		light_direction = glm::normalize(light_direction + (light_tangent * std::cos(disc_angle) + light_bitangent * std::sin(disc_angle)) * disc_radius);
+	}
+	float light_facing = glm::dot(surface_normal, light_direction);
+	glm::vec3 direct_light(0.0f);
+	bool sun_reaches_surface = light_facing > 0.0f && !is_occluded(make_ray(offset_origin, light_direction), 400.0f);
+	if (sun_reaches_surface) {
+		direct_light = frame_settings.key_light_colour * light_facing;
+	}
+
+	// Lamp, sampled over a small sphere so its shadows are soft too, same falloff as scene.frag
+	if (frame_settings.point_light_colour.x + frame_settings.point_light_colour.y + frame_settings.point_light_colour.z > 0.0f) {
+		glm::vec3 jittered_light = frame_settings.point_light_position + 0.06f * glm::vec3(next_random_unit(random_state) - 0.5f, next_random_unit(random_state) - 0.5f, next_random_unit(random_state) - 0.5f);
+		glm::vec3 to_point_light = jittered_light - offset_origin;
+		float point_distance = glm::length(to_point_light);
+		glm::vec3 point_direction = to_point_light / std::max(point_distance, 1e-4f);
+		float point_facing = glm::dot(surface_normal, point_direction);
+		float range_fade = std::clamp(1.0f - std::pow(point_distance / frame_settings.point_light_range, 4.0f), 0.0f, 1.0f);
+		if (point_facing > 0.0f && range_fade > 0.0f && !is_occluded(make_ray(offset_origin, point_direction), point_distance - 0.12f)) {
+			direct_light += frame_settings.point_light_colour * point_facing * range_fade * range_fade / (0.3f + 2.0f * point_distance * point_distance);
+		}
+	}
+
+	// Indirect light, one cosine weighted bounce gives colour bleeding and contact darkening
+	glm::vec3 indirect_light = hemisphere_ambient(surface_normal, frame_settings);
+	if (frame_settings.enable_diffuse_interreflection && bounce_depth == 0) {
+		glm::vec3 normal_tangent, normal_bitangent;
+		build_tangent_frame(surface_normal, normal_tangent, normal_bitangent);
+		float radius_sample = std::sqrt(next_random_unit(random_state));
+		float angle_sample = next_random_unit(random_state) * 2.0f * pi_value;
+		glm::vec3 bounce_direction = glm::normalize(normal_tangent * (radius_sample * std::cos(angle_sample))
+			+ normal_bitangent * (radius_sample * std::sin(angle_sample))
+			+ surface_normal * std::sqrt(std::max(0.0f, 1.0f - radius_sample * radius_sample)));
+		RayHit bounce_hit;
+		TracerRay bounce_ray = make_ray(offset_origin, bounce_direction);
+		if (find_closest_hit(bounce_ray, 60.0f, bounce_hit)) {
+			// Bounce surface shaded cheaply: its own sun light with hard shadow plus ambient
+			const TracerTriangle &bounce_triangle = *bounce_hit.triangle;
+			const TracerMaterial &bounce_material = scene_snapshot.materials[std::min<size_t>(bounce_triangle.material_index, scene_snapshot.materials.size() - 1)];
+			glm::vec3 bounce_normal = bounce_triangle.face_normal;
+			if (glm::dot(bounce_normal, bounce_direction) > 0.0f) bounce_normal = -bounce_normal;
+			float bounce_weight_a = 1.0f - bounce_hit.barycentric_u - bounce_hit.barycentric_v;
+			glm::vec2 bounce_uv = bounce_triangle.uv_a * bounce_weight_a + bounce_triangle.uv_b * bounce_hit.barycentric_u + bounce_triangle.uv_c * bounce_hit.barycentric_v;
+			glm::vec3 bounce_albedo = bounce_triangle.albedo_tint;
+			if (bounce_material.albedo_image) bounce_albedo *= bounce_material.albedo_image->sample_linear_repeat(bounce_uv);
+			glm::vec3 bounce_position = bounce_ray.origin + bounce_direction * bounce_hit.distance + bounce_normal * 2e-3f;
+			float bounce_light_facing = glm::dot(bounce_normal, frame_settings.key_light_direction);
+			glm::vec3 bounce_direct(0.0f);
+			if (bounce_light_facing > 0.0f && !is_occluded(make_ray(bounce_position, frame_settings.key_light_direction), 400.0f)) {
+				bounce_direct = frame_settings.key_light_colour * bounce_light_facing;
+			}
+			indirect_light = bounce_albedo * (bounce_direct + hemisphere_ambient(bounce_normal, frame_settings) + glm::vec3(bounce_material.emissive_strength));
+		} else {
+			indirect_light = hemisphere_ambient(bounce_direction, frame_settings);
+		}
+	}
+
+	glm::vec3 surface_colour = albedo * (direct_light + indirect_light) + albedo * material.emissive_strength;
+
+	// Open water mixes like raster water: fixed share of reflection along rippled normal
+	if (material.is_open_water && bounce_depth < 2) {
+		glm::vec2 water_xz(hit_position.x, hit_position.z);
+		float view_distance = glm::length(hit_position - frame_settings.camera_position);
+		glm::vec3 rippled_normal = water_ripple_normal(water_xz, view_distance, frame_settings);
+		glm::vec3 reflected_direction = glm::reflect(ray.direction, rippled_normal);
+		reflected_direction.y = std::fabs(reflected_direction.y);
+		glm::vec3 reflected_colour = trace_path(make_ray(offset_origin, reflected_direction), scene_snapshot, random_state, bounce_depth + 1, nullptr);
+		surface_colour = glm::mix(surface_colour, reflected_colour, frame_settings.water_reflectivity);
+		// Glint only where sun reaches, same as shadow factor in raster
+	} else if (frame_settings.enable_mirror_reflection && material.mirror_reflectivity > 0.0f && bounce_depth < 2) {
+	// Mirror reflection with Schlick Fresnel, recursion capped at two bounces
+		float view_cosine = std::max(0.0f, glm::dot(-ray.direction, surface_normal));
+		float fresnel_term = material.mirror_reflectivity + (1.0f - material.mirror_reflectivity) * std::pow(1.0f - view_cosine, 5.0f);
+		glm::vec3 reflected_direction = glm::reflect(ray.direction, surface_normal);
+		glm::vec3 reflected_colour = trace_path(make_ray(offset_origin, reflected_direction), scene_snapshot, random_state, bounce_depth + 1, nullptr);
+		surface_colour = glm::mix(surface_colour, reflected_colour, std::clamp(fresnel_term, 0.0f, 1.0f));
+	}
+
+	// Fog matches composite.frag for camera rays
+	if (primary_surface && frame_settings.fog_density > 0.0f) {
+		float fog_amount = 1.0f - std::exp(-std::pow(frame_settings.fog_density * closest_hit.distance, 2.0f));
+		surface_colour = glm::mix(surface_colour, frame_settings.fog_colour, fog_amount);
+	}
+	return surface_colour;
+}
+
+void CpuRayTracer::trace_rows(int first_row_index, int row_step, const TracerSceneSnapshot &scene_snapshot, uint32_t frame_seed)
+{
+	const TracerFrameSettings &frame_settings = scene_snapshot.frame_settings;
+	for (int row_index = first_row_index; row_index < height; row_index += row_step) {
+		for (int column_index = 0; column_index < width; ++column_index) {
+			uint32_t random_state = hash_unsigned_32(static_cast<uint32_t>(row_index * width + column_index) * 9781U + frame_seed * 6271U) | 1U;
+			// Sub pixel jitter gives free anti aliasing as samples pile up
+			float jitter_x = next_random_unit(random_state);
+			float jitter_y = next_random_unit(random_state);
+			glm::vec2 ndc((column_index + jitter_x) / width * 2.0f - 1.0f, (row_index + jitter_y) / height * 2.0f - 1.0f);
+			glm::vec4 far_point = frame_settings.inverse_view_projection * glm::vec4(ndc, 1.0f, 1.0f);
+			glm::vec3 ray_direction = glm::normalize(glm::vec3(far_point) / far_point.w - frame_settings.camera_position);
+			size_t pixel_index = static_cast<size_t>(row_index) * width + column_index;
+			PrimarySurface sampled_surface;
+			glm::vec3 sample_colour = trace_path(make_ray(frame_settings.camera_position, ray_direction), scene_snapshot, random_state, 0, &sampled_surface);
+			glm::vec3 &pixel_mean = accumulation_sums[pixel_index];
+			uint16_t &pixel_count = pixel_sample_counts[pixel_index];
+			PrimarySurface &stored_surface = primary_surfaces[pixel_index];
+			// Albedo averaged like colour, so denoise divides by matching value
+			glm::vec3 previous_albedo = stored_surface.albedo;
+			float sample_weight = 1.0f / std::min(static_cast<int>(pixel_count) + 1, maximum_effective_samples);
+			stored_surface = sampled_surface;
+			stored_surface.albedo = pixel_count == 0 ? sampled_surface.albedo : previous_albedo + (sampled_surface.albedo - previous_albedo) * sample_weight;
+			// Clamp fireflies from tiny bright sources
+			sample_colour = glm::min(sample_colour, glm::vec3(40.0f));
+			// A bad sample would stay in running mean for ever, so it is dropped
+			if (!std::isfinite(sample_colour.r + sample_colour.g + sample_colour.b)) sample_colour = pixel_count > 0 ? pixel_mean : glm::vec3(0.0f);
+			// Running mean, weight floor of 1/64 lets moving objects fade instead of smearing forever
+			if (pixel_count == 0) pixel_mean = sample_colour;
+			else pixel_mean += (sample_colour - pixel_mean) * sample_weight;
+			if (pixel_count < 60000) pixel_count++;
+		}
+	}
+}
+
+void CpuRayTracer::worker_loop(int worker_index)
+{
+	uint64_t seen_generation = 0;
+	while (true) {
+		const TracerSceneSnapshot *frame_snapshot = nullptr;
+		uint32_t frame_seed = 0;
+		{
+			std::unique_lock<std::mutex> worker_lock(worker_mutex);
+			worker_start_signal.wait(worker_lock, [&] { return worker_generation != seen_generation; });
+			seen_generation = worker_generation;
+			// Only stop decides this, after tracer thread has finished its last frame, so no frame is left waiting
+			if (workers_shutting_down) return;
+			frame_snapshot = worker_snapshot;
+			frame_seed = worker_frame_seed;
+		}
+		trace_rows(worker_index, worker_thread_count, *frame_snapshot, frame_seed);
+		{
+			std::lock_guard<std::mutex> worker_lock(worker_mutex);
+			workers_still_busy--;
+		}
+		worker_done_signal.notify_one();
+	}
+}
+
+void CpuRayTracer::run_workers_for_frame(const TracerSceneSnapshot &scene_snapshot, uint32_t frame_seed)
+{
+	{
+		std::lock_guard<std::mutex> worker_lock(worker_mutex);
+		worker_snapshot = &scene_snapshot;
+		worker_frame_seed = frame_seed;
+		workers_still_busy = worker_thread_count;
+		worker_generation++;
+	}
+	worker_start_signal.notify_all();
+	std::unique_lock<std::mutex> worker_lock(worker_mutex);
+	worker_done_signal.wait(worker_lock, [&] { return workers_still_busy == 0; });
+}
+
+void CpuRayTracer::tracer_loop()
+{
+	std::shared_ptr<TracerSceneSnapshot> active_snapshot;
+	uint32_t frame_counter = 0;
+	auto last_measure_time = std::chrono::steady_clock::now();
+	int frames_since_measure = 0;
+
+	while (keep_running) {
+		bool restart_now = false;
+		{
+			std::unique_lock<std::mutex> snapshot_lock(snapshot_mutex);
+			// Sleep until there is something to trace
+			snapshot_ready_signal.wait(snapshot_lock, [&] { return !keep_running || pending_snapshot || active_snapshot; });
+			if (!keep_running) break;
+			if (pending_snapshot) {
+				active_snapshot = std::move(pending_snapshot);
+				pending_snapshot.reset();
+			}
+			restart_now = pending_restart;
+			pending_restart = false;
+			if (pending_width != width || pending_height != height) {
+				width = pending_width;
+				height = pending_height;
+				restart_now = true;
+			}
+		}
+		if (!active_snapshot) continue;
+		if (is_paused) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(30));
+			continue;
+		}
+
+		// Static BVH rebuilds only when streamed geometry changed
+		if (active_snapshot->static_geometry_version != built_static_version) {
+			static_hierarchy.build(active_snapshot->static_triangles ? *active_snapshot->static_triangles : std::vector<TracerTriangle>());
+			built_static_version = active_snapshot->static_geometry_version;
+			static_triangle_total = static_hierarchy.triangle_count();
+			restart_now = true;
+		}
+		dynamic_hierarchy.build(active_snapshot->dynamic_triangles);
+		light_blocking_by_material.clear();
+		for (const TracerMaterial &material : active_snapshot->materials) light_blocking_by_material.push_back(material.casts_shadow ? 1 : 0);
+
+		bool size_changed = accumulation_sums.size() != static_cast<size_t>(width) * height;
+		if (size_changed) {
+			accumulation_sums.assign(static_cast<size_t>(width) * height, glm::vec3(0.0f));
+			primary_surfaces.assign(static_cast<size_t>(width) * height, PrimarySurface());
+			pixel_sample_counts.assign(static_cast<size_t>(width) * height, 0);
+			history_valid = false;
+			accumulated_sample_count = 0;
+		} else if (restart_now) {
+			// Camera or geometry moved: each pixel starts again from what it showed last frame, found by reprojection
+			std::fill(pixel_sample_counts.begin(), pixel_sample_counts.end(), static_cast<uint16_t>(0));
+			reproject_this_frame = history_valid;
+			accumulated_sample_count = 0;
+		}
+		// Rows are interleaved across workers so each gets a fair share of sky and ground
+		frame_counter++;
+		run_workers_for_frame(*active_snapshot, frame_counter);
+		accumulated_sample_count++;
+		reproject_this_frame = false;
+
+		{
+			std::lock_guard<std::mutex> output_lock(output_mutex);
+			finished_pixels = accumulation_sums;
+			finished_samples_per_pixel = accumulated_sample_count;
+			finished_width = width;
+			finished_height = height;
+			has_unread_image = true;
+		}
+
+		frames_since_measure++;
+		auto now_time = std::chrono::steady_clock::now();
+		float elapsed_seconds = std::chrono::duration<float>(now_time - last_measure_time).count();
+		if (elapsed_seconds > 1.0f) {
+			measured_frames_per_second = frames_since_measure / elapsed_seconds;
+			frames_since_measure = 0;
+			last_measure_time = now_time;
+		}
+	}
+}

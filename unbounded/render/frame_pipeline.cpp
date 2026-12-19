@@ -633,6 +633,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	bind_texture_unit(final_output_program, "combined_texture", 0, combined_texture);
 	bind_texture_unit(final_output_program, "bloom_texture", 1, bloom_textures[0]);
 	bind_texture_unit(final_output_program, "occlusion_texture", 2, occlusion_blurred_texture);
+	bind_texture_unit(final_output_program, "traced_texture", 3, frame_inputs.traced_texture ? frame_inputs.traced_texture : combined_texture);
 	set_uniform(final_output_program, "internal_resolution", glm::vec2(internal_width, internal_height));
 	set_uniform(final_output_program, "exposure", world.exposure);
 	set_uniform(final_output_program, "bloom_strength", 0.4f);

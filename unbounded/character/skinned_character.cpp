@@ -518,6 +518,42 @@ void SkinnedCharacter::compute_normalisation(float target_height_metres)
 	std::cout << "Character bind height " << model_height << " scaled by " << scale_factor << std::endl;
 }
 
+void SkinnedCharacter::append_tracer_materials(std::vector<TracerMaterial> &output_materials) const
+{
+	for (const CharacterPrimitive &primitive : primitive_list) {
+		TracerMaterial primitive_material;
+		primitive_material.albedo_image = primitive.base_colour_image;
+		output_materials.push_back(primitive_material);
+	}
+}
+
+void SkinnedCharacter::append_tracer_triangles(const glm::mat4 &model_matrix, uint32_t first_material_index, std::vector<TracerTriangle> &output_triangles) const
+{
+	glm::mat4 full_transform = model_matrix * model_normalisation;
+	for (size_t primitive_index = 0; primitive_index < primitive_list.size(); ++primitive_index) {
+		const CharacterPrimitive &primitive = primitive_list[primitive_index];
+		std::vector<glm::vec3> skinned_positions(primitive.cpu_vertices.size());
+		for (size_t vertex_index = 0; vertex_index < primitive.cpu_vertices.size(); ++vertex_index) {
+			const CharacterVertex &character_vertex = primitive.cpu_vertices[vertex_index];
+			glm::mat4 vertex_skin(0.0f);
+			for (int influence_index = 0; influence_index < 4; ++influence_index) {
+				int joint_index = static_cast<int>(character_vertex.joint_indices[influence_index]);
+				if (joint_index < static_cast<int>(skinning_matrices.size())) vertex_skin += skinning_matrices[joint_index] * character_vertex.joint_weights[influence_index];
+			}
+			if (skinning_matrices.empty()) vertex_skin = glm::mat4(1.0f);
+			skinned_positions[vertex_index] = glm::vec3(full_transform * vertex_skin * glm::vec4(character_vertex.position, 1.0f));
+		}
+		for (size_t index_offset = 0; index_offset + 2 < primitive.cpu_indices.size(); index_offset += 3) {
+			uint32_t index_a = primitive.cpu_indices[index_offset];
+			uint32_t index_b = primitive.cpu_indices[index_offset + 1];
+			uint32_t index_c = primitive.cpu_indices[index_offset + 2];
+			output_triangles.push_back(make_tracer_triangle(skinned_positions[index_a], skinned_positions[index_b], skinned_positions[index_c],
+				primitive.cpu_vertices[index_a].texture_coordinate, primitive.cpu_vertices[index_b].texture_coordinate, primitive.cpu_vertices[index_c].texture_coordinate,
+				primitive.base_colour, first_material_index + static_cast<uint32_t>(primitive_index)));
+		}
+	}
+}
+
 void SkinnedCharacter::release()
 {
 	for (CharacterPrimitive &primitive : primitive_list) {

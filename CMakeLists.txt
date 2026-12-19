@@ -46,6 +46,7 @@ add_executable(tracing_unbounded
 	unbounded/character/gltf_implementation.cpp
 	unbounded/core/third_person_camera.cpp
 	unbounded/raytrace/bounding_volume_hierarchy.cpp
+	unbounded/raytrace/cpu_ray_tracer.cpp
 )
 
 target_link_libraries(tracing_unbounded
@@ -79,6 +80,7 @@ add_executable(unbounded_tests
 	unbounded/world/door_portal.cpp
 	unbounded/world/trace_trail.cpp
 	unbounded/raytrace/bounding_volume_hierarchy.cpp
+	unbounded/raytrace/cpu_ray_tracer.cpp
 	unbounded/character/gltf_implementation.cpp
 	unbounded/character/idle_fidget.cpp
 )

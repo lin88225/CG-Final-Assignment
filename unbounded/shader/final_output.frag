@@ -7,6 +7,7 @@ out vec4 screen_output;
 uniform sampler2D combined_texture;
 uniform sampler2D bloom_texture;
 uniform sampler2D occlusion_texture;
+uniform sampler2D traced_texture;
 uniform vec2 internal_resolution;
 uniform float exposure;
 uniform float bloom_strength;
@@ -41,6 +42,7 @@ void main()
 	vec3 display_colour = pow(aces_tone_map(hdr_colour), vec3(1.0 / 2.2));
 	if (debug_view == 1) display_colour = vec3(texelFetch(occlusion_texture, pixel_index, 0).r);
 	if (debug_view == 2) display_colour = pow(aces_tone_map(texture(bloom_texture, screen_uv).rgb * 2.0), vec3(1.0 / 2.2));
+	if (debug_view == 3) display_colour = pow(aces_tone_map(texture(traced_texture, screen_uv).rgb * exposure), vec3(1.0 / 2.2));
 
 	if (ps1_effects_enabled > 0.5 && debug_view == 0) {
 		// 18 bit colour with a light ordered dither, gentler than a real PS1 frame buffer
