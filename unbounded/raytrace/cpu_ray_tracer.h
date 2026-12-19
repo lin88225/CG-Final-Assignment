@@ -52,6 +52,7 @@ private:
 		bool is_mirror = false;
 	};
 	glm::vec3 trace_path(TracerRay ray, const TracerSceneSnapshot &scene_snapshot, uint32_t &random_state, int bounce_depth, PrimarySurface *primary_surface) const;
+	void denoise_into(std::vector<glm::vec3> &output_pixels) const;
 	bool find_closest_hit(const TracerRay &ray, float maximum_distance, RayHit &closest_hit) const;
 	bool is_occluded(const TracerRay &ray, float maximum_distance) const;
 

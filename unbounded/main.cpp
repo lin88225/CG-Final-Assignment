@@ -752,6 +752,7 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 		application.traced_samples_per_pixel = 0;
 		break;
 	}
+	case GLFW_KEY_J: application.ray_tracer.set_denoise_enabled(!application.ray_tracer.is_denoise_enabled()); break;
 	case GLFW_KEY_O: application.render_toggles.ambient_occlusion_enabled = !application.render_toggles.ambient_occlusion_enabled; break;
 	case GLFW_KEY_B: application.render_toggles.bloom_enabled = !application.render_toggles.bloom_enabled; break;
 	case GLFW_KEY_K:

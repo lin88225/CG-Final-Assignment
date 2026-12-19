@@ -472,7 +472,11 @@ void CpuRayTracer::tracer_loop()
 
 		{
 			std::lock_guard<std::mutex> output_lock(output_mutex);
-			finished_pixels = accumulation_sums;
+			if (denoise_enabled) {
+				denoise_into(finished_pixels);
+			} else {
+				finished_pixels = accumulation_sums;
+			}
 			finished_samples_per_pixel = accumulated_sample_count;
 			finished_width = width;
 			finished_height = height;
@@ -486,6 +490,47 @@ void CpuRayTracer::tracer_loop()
 			measured_frames_per_second = frames_since_measure / elapsed_seconds;
 			frames_since_measure = 0;
 			last_measure_time = now_time;
+		}
+	}
+}
+
+// Joint bilateral filter on irradiance: divide out albedo, blur where normal and depth agree, multiply albedo back
+// Texture detail survives because albedo is put back after blurring
+void CpuRayTracer::denoise_into(std::vector<glm::vec3> &output_pixels) const
+{
+	output_pixels.resize(accumulation_sums.size());
+	const int filter_radius = 2;
+	for (int row_index = 0; row_index < height; ++row_index) {
+		for (int column_index = 0; column_index < width; ++column_index) {
+			size_t centre_index = static_cast<size_t>(row_index) * width + column_index;
+			const PrimarySurface &centre_surface = primary_surfaces[centre_index];
+			if (!centre_surface.has_hit || centre_surface.is_mirror) {
+				output_pixels[centre_index] = accumulation_sums[centre_index];
+				continue;
+			}
+			glm::vec3 centre_albedo = glm::max(centre_surface.albedo, glm::vec3(0.03f));
+			glm::vec3 irradiance_sum(0.0f);
+			float weight_sum = 0.0f;
+			for (int offset_y = -filter_radius; offset_y <= filter_radius; ++offset_y) {
+				int sample_row = row_index + offset_y;
+				if (sample_row < 0 || sample_row >= height) continue;
+				for (int offset_x = -filter_radius; offset_x <= filter_radius; ++offset_x) {
+					int sample_column = column_index + offset_x;
+					if (sample_column < 0 || sample_column >= width) continue;
+					size_t sample_index = static_cast<size_t>(sample_row) * width + sample_column;
+					const PrimarySurface &sample_surface = primary_surfaces[sample_index];
+					if (!sample_surface.has_hit || sample_surface.is_mirror) continue;
+					float normal_agreement = std::max(0.0f, glm::dot(centre_surface.normal, sample_surface.normal));
+					float normal_weight = std::pow(normal_agreement, 32.0f);
+					float depth_gap = std::fabs(centre_surface.distance - sample_surface.distance) / (0.04f * centre_surface.distance + 0.02f);
+					float spatial_weight = std::exp(-static_cast<float>(offset_x * offset_x + offset_y * offset_y) / 4.5f);
+					float sample_weight = spatial_weight * normal_weight * std::exp(-depth_gap);
+					glm::vec3 sample_albedo = glm::max(sample_surface.albedo, glm::vec3(0.03f));
+					irradiance_sum += accumulation_sums[sample_index] / sample_albedo * sample_weight;
+					weight_sum += sample_weight;
+				}
+			}
+			output_pixels[centre_index] = weight_sum > 0.0f ? irradiance_sum / weight_sum * centre_albedo : accumulation_sums[centre_index];
 		}
 	}
 }
