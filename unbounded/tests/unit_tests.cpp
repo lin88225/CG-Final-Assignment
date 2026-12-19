@@ -3,6 +3,7 @@
 
 #include <core/hash_noise.h>
 #include <core/third_person_camera.h>
+#include <raytrace/bounding_volume_hierarchy.h>
 #include <world/door_portal.h>
 #include <world/trace_trail.h>
 #include <world/world_definitions.h>
@@ -11,6 +12,8 @@
 #include <core/resource_paths.h>
 
 #include <tiny_gltf.h>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -45,6 +48,49 @@ void run_test(const std::string &test_name, const std::function<void()> &test_bo
 	std::cout << (failed_check_count == failures_before ? "[pass] " : "[FAIL] ") << test_name << std::endl;
 }
 
+// Reference ray triangle test, slow but plain, used to check BVH answers
+bool brute_force_closest(const std::vector<TracerTriangle> &triangles, const TracerRay &ray, float &closest_distance)
+{
+	closest_distance = 1e30f;
+	for (const TracerTriangle &triangle : triangles) {
+		glm::vec3 direction_cross_ac = glm::cross(ray.direction, triangle.edge_ac);
+		float determinant = glm::dot(triangle.edge_ab, direction_cross_ac);
+		if (std::fabs(determinant) < 1e-9f) continue;
+		float inverse_determinant = 1.0f / determinant;
+		glm::vec3 origin_offset = ray.origin - triangle.vertex_a;
+		float barycentric_u = glm::dot(origin_offset, direction_cross_ac) * inverse_determinant;
+		if (barycentric_u < 0.0f || barycentric_u > 1.0f) continue;
+		glm::vec3 offset_cross_ab = glm::cross(origin_offset, triangle.edge_ab);
+		float barycentric_v = glm::dot(ray.direction, offset_cross_ab) * inverse_determinant;
+		if (barycentric_v < 0.0f || barycentric_u + barycentric_v > 1.0f) continue;
+		float hit_distance = glm::dot(triangle.edge_ac, offset_cross_ab) * inverse_determinant;
+		if (hit_distance > 1e-4f && hit_distance < closest_distance) closest_distance = hit_distance;
+	}
+	return closest_distance < 1e29f;
+}
+
+TracerRay make_test_ray(glm::vec3 origin, glm::vec3 direction)
+{
+	TracerRay ray;
+	ray.origin = origin;
+	ray.direction = glm::normalize(direction);
+	ray.inverse_direction = 1.0f / ray.direction;
+	return ray;
+}
+
+std::vector<TracerTriangle> make_random_triangle_soup(uint32_t seed_value, int triangle_count)
+{
+	SeededRandom random_source(seed_value);
+	std::vector<TracerTriangle> triangles;
+	for (int triangle_index = 0; triangle_index < triangle_count; ++triangle_index) {
+		glm::vec3 centre(random_source.next_range(-20.0f, 20.0f), random_source.next_range(-5.0f, 5.0f), random_source.next_range(-20.0f, 20.0f));
+		auto random_offset = [&]() { return glm::vec3(random_source.next_range(-1.0f, 1.0f), random_source.next_range(-1.0f, 1.0f), random_source.next_range(-1.0f, 1.0f)); };
+		triangles.push_back(make_tracer_triangle(centre + random_offset(), centre + random_offset(), centre + random_offset(),
+			glm::vec2(0.0f), glm::vec2(1.0f, 0.0f), glm::vec2(0.0f, 1.0f), glm::vec3(1.0f), 0U));
+	}
+	return triangles;
+}
+
 void test_hash_noise()
 {
 	check(hash_combine_coordinates(12, -40, 99U, 3U) == hash_combine_coordinates(12, -40, 99U, 3U), "same chunk and seed give same hash");
@@ -76,6 +122,40 @@ void test_hash_noise()
 	}
 	check(noise_in_range, "value noise stays in [0, 1] a million metres out");
 	check(largest_step < 0.05, "value noise has no jumps between 1 cm samples");
+}
+
+void test_bvh_matches_brute_force()
+{
+	std::vector<TracerTriangle> triangles = make_random_triangle_soup(77U, 1500);
+	BoundingVolumeHierarchy hierarchy;
+	hierarchy.build(triangles);
+	check(hierarchy.triangle_count() == triangles.size(), "BVH keeps every triangle");
+
+	SeededRandom random_source(5U);
+	int mismatch_count = 0, any_hit_mismatch_count = 0, hit_count = 0;
+	for (int ray_index = 0; ray_index < 3000; ++ray_index) {
+		glm::vec3 origin(random_source.next_range(-30.0f, 30.0f), random_source.next_range(-8.0f, 8.0f), random_source.next_range(-30.0f, 30.0f));
+		glm::vec3 target(random_source.next_range(-20.0f, 20.0f), random_source.next_range(-5.0f, 5.0f), random_source.next_range(-20.0f, 20.0f));
+		TracerRay ray = make_test_ray(origin, target - origin);
+		float reference_distance = 0.0f;
+		bool reference_hit = brute_force_closest(triangles, ray, reference_distance);
+		RayHit bvh_hit;
+		bool bvh_found = hierarchy.intersect_closest(ray, 1e30f, bvh_hit);
+		if (reference_hit) hit_count++;
+		if (reference_hit != bvh_found || (reference_hit && std::fabs(reference_distance - bvh_hit.distance) > 1e-3f)) mismatch_count++;
+		if (hierarchy.intersect_any(ray, 1e30f) != reference_hit) any_hit_mismatch_count++;
+	}
+	check(hit_count > 300, "test rays actually hit something");
+	check(mismatch_count == 0, "closest hit matches brute force on all 3000 rays (" + std::to_string(mismatch_count) + " differ)");
+	check(any_hit_mismatch_count == 0, "any hit agrees with closest hit (" + std::to_string(any_hit_mismatch_count) + " differ)");
+
+	// Shadow rays skip triangles whose material lets light through
+	std::vector<uint8_t> blocks_light = { 0 };
+	TracerRay downward_ray = make_test_ray(glm::vec3(0.0f, 50.0f, 0.0f), glm::vec3(0.01f, -1.0f, 0.02f));
+	float unused_distance = 0.0f;
+	if (brute_force_closest(triangles, downward_ray, unused_distance)) {
+		check(!hierarchy.intersect_any(downward_ray, 1e30f, &blocks_light), "material without shadow lets shadow ray through");
+	}
 }
 
 void test_door_crossing()
@@ -258,6 +338,7 @@ void test_world_sequence()
 int main()
 {
 	run_test("hash and noise are deterministic and smooth", test_hash_noise);
+	run_test("BVH matches brute force", test_bvh_matches_brute_force);
 	run_test("door crossing", test_door_crossing);
 	run_test("trace trail and water wakes", test_trace_trail);
 	run_test("third person camera", test_camera_follows_player);

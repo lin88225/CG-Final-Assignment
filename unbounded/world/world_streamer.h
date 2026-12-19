@@ -3,6 +3,7 @@
 
 #include "world_definitions.h"
 
+#include <raytrace/tracer_scene.h>
 #include <render/mesh_buffer.h>
 
 #include <glm/glm.hpp>

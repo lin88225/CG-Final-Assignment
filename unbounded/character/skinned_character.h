@@ -2,6 +2,7 @@
 #define SKINNED_CHARACTER_H
 
 #include <character/idle_fidget.h>
+#include <raytrace/tracer_scene.h>
 #include <render/texture_library.h>
 
 #include <glad/gl.h>
