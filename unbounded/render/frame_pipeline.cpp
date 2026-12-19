@@ -276,6 +276,7 @@ void FramePipeline::load_programs()
 	ssao_program = load_program("fullscreen.vert", "ssao.frag");
 	ssao_blur_program = load_program("fullscreen.vert", "ssao_blur.frag");
 	composite_program = load_program("fullscreen.vert", "composite.frag");
+	traced_blend_program = load_program("fullscreen.vert", "traced_blend.frag");
 	character_pixelate_program = load_program("fullscreen.vert", "character_pixelate.frag");
 	trail_program = load_program("trail.vert", "trail.frag");
 	particle_program = load_program("particles.vert", "particles.frag");
@@ -414,8 +415,8 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 {
 	const WorldDefinition &world = *frame_inputs.world;
 	// Tracer has no plant sway and no vertex snap, so both settle while traced image is blended in and two images line up
-	glm::vec3 raster_wind = world.wind_direction;
-	bool traced_image_shown = false;
+	bool traced_image_shown = frame_inputs.traced_texture && frame_inputs.traced_blend_weight > 0.0f;
+	glm::vec3 raster_wind = world.wind_direction * (1.0f - std::clamp(frame_inputs.traced_blend_weight, 0.0f, 1.0f));
 	glm::mat4 view_projection = frame_inputs.projection_matrix * frame_inputs.view_matrix;
 	// Two cascades outdoors: sharp near one round player, wide far one so shadows reach on to fog
 	float near_half_extent = world.is_infinite ? 20.0f : 9.0f;
@@ -525,6 +526,17 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	set_uniform(composite_program, "ambient_occlusion_enabled", frame_inputs.toggles.ambient_occlusion_enabled ? 1.0f : 0.0f);
 	set_uniform(composite_program, "ambient_occlusion_strength", 1.6f);
 	draw_fullscreen();
+
+	// Pass 5: ray traced frame blended over raster frame
+	if (frame_inputs.traced_texture && frame_inputs.traced_blend_weight > 0.0f) {
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		glUseProgram(traced_blend_program);
+		bind_texture_unit(traced_blend_program, "traced_texture", 0, frame_inputs.traced_texture);
+		set_uniform(traced_blend_program, "blend_weight", frame_inputs.traced_blend_weight);
+		draw_fullscreen();
+		glDisable(GL_BLEND);
+	}
 
 	// Pass 5b: character snapped to coarse pixel grid, then copied back into combined frame
 	if (frame_inputs.toggles.character_pixel_block > 1 && frame_inputs.character) {

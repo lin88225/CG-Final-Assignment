@@ -353,6 +353,29 @@ void CpuRayTracer::trace_rows(int first_row_index, int row_step, const TracerSce
 			glm::vec3 &pixel_mean = accumulation_sums[pixel_index];
 			uint16_t &pixel_count = pixel_sample_counts[pixel_index];
 			PrimarySurface &stored_surface = primary_surfaces[pixel_index];
+			if (reproject_this_frame) {
+				pixel_count = 0;
+				// Where this pixel's surface sat on screen last frame, history counts only if depth agrees there
+				if (sampled_surface.has_hit && !sampled_surface.is_mirror) {
+					glm::vec3 surface_position = frame_settings.camera_position + ray_direction * sampled_surface.distance;
+					glm::vec4 history_clip = history_view_projection * glm::vec4(surface_position, 1.0f);
+					if (history_clip.w > 1e-4f) {
+						glm::vec2 history_ndc = glm::vec2(history_clip) / history_clip.w;
+						int history_column = static_cast<int>((history_ndc.x * 0.5f + 0.5f) * width);
+						int history_row = static_cast<int>((history_ndc.y * 0.5f + 0.5f) * height);
+						if (history_column >= 0 && history_column < width && history_row >= 0 && history_row < height) {
+							size_t history_index = static_cast<size_t>(history_row) * width + history_column;
+							float expected_distance = glm::length(surface_position - history_camera_position);
+							float stored_distance = history_distances[history_index];
+							if (stored_distance > 0.0f && std::fabs(stored_distance - expected_distance) < 0.05f * expected_distance + 0.05f) {
+								pixel_mean = history_means[history_index];
+								// History capped, so lighting that changed with move still catches up quickly
+								pixel_count = std::min<uint16_t>(history_counts[history_index], 8);
+							}
+						}
+					}
+				}
+			}
 			// Albedo averaged like colour, so denoise divides by matching value
 			glm::vec3 previous_albedo = stored_surface.albedo;
 			float sample_weight = 1.0f / std::min(static_cast<int>(pixel_count) + 1, maximum_effective_samples);
@@ -469,6 +492,16 @@ void CpuRayTracer::tracer_loop()
 		run_workers_for_frame(*active_snapshot, frame_counter);
 		accumulated_sample_count++;
 		reproject_this_frame = false;
+		// Keep this frame as history for next camera move
+		history_means = accumulation_sums;
+		history_counts = pixel_sample_counts;
+		history_distances.resize(primary_surfaces.size());
+		for (size_t pixel_index = 0; pixel_index < primary_surfaces.size(); ++pixel_index) {
+			history_distances[pixel_index] = primary_surfaces[pixel_index].has_hit && !primary_surfaces[pixel_index].is_mirror ? primary_surfaces[pixel_index].distance : -1.0f;
+		}
+		history_view_projection = glm::inverse(active_snapshot->frame_settings.inverse_view_projection);
+		history_camera_position = active_snapshot->frame_settings.camera_position;
+		history_valid = true;
 
 		{
 			std::lock_guard<std::mutex> output_lock(output_mutex);

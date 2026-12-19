@@ -80,6 +80,7 @@ struct ApplicationState {
 	bool show_frame_rate = true;
 	bool tracing_enabled = true;
 	bool trace_full_resolution = false;
+	float trace_blend_strength = 1.0f;
 	int benchmark_exit_code = 0;
 
 	// Mouse buttons held, right drag steers, both walk forward, middle walks back
@@ -103,6 +104,7 @@ struct ApplicationState {
 	glm::vec3 gather_centre = glm::vec3(1e9f);
 	std::vector<TracerMaterial> tracer_materials;
 	glm::mat4 last_submitted_view_projection = glm::mat4(0.0f);
+	float smoothed_blend_weight = 0.0f;
 	bool tracer_waiting_for_snapshot = true;
 
 	// Frame timing
@@ -694,6 +696,11 @@ int main(int argument_count, char **argument_values)
 		frame_inputs.shadow_focus = application.player_position;
 		frame_inputs.time_seconds = application.elapsed_seconds;
 		frame_inputs.traced_texture = application.tracing_enabled && application.traced_texture_width > 0 ? application.traced_texture : 0;
+		// Weight rises as samples pile up, so noisy first samples barely show while moving
+		// Eased over about half a second so image does not pump when walking starts or stops
+		float target_blend_weight = application.trace_blend_strength * std::min(1.0f, application.traced_samples_per_pixel / 6.0f);
+		application.smoothed_blend_weight += (target_blend_weight - application.smoothed_blend_weight) * std::min(1.0f, delta_seconds * 4.0f);
+		frame_inputs.traced_blend_weight = application.tracing_enabled ? application.smoothed_blend_weight : 0.0f;
 		frame_inputs.fade_colour = glm::vec3(1.0f, 0.98f, 0.95f);
 		frame_inputs.fade_amount = fade_amount;
 		frame_inputs.toggles = application.render_toggles;
@@ -752,6 +759,10 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 		application.traced_samples_per_pixel = 0;
 		break;
 	}
+	case GLFW_KEY_Y:
+		// Cycle 100, 50, 0 percent so blend can be shown in a demo
+		application.trace_blend_strength = application.trace_blend_strength > 0.75f ? 0.5f : (application.trace_blend_strength > 0.25f ? 0.0f : 1.0f);
+		break;
 	case GLFW_KEY_J: application.ray_tracer.set_denoise_enabled(!application.ray_tracer.is_denoise_enabled()); break;
 	case GLFW_KEY_O: application.render_toggles.ambient_occlusion_enabled = !application.render_toggles.ambient_occlusion_enabled; break;
 	case GLFW_KEY_B: application.render_toggles.bloom_enabled = !application.render_toggles.bloom_enabled; break;
