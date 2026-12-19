@@ -595,9 +595,213 @@ MeshData build_tall_stem_grass()
 	}
 	return grass_mesh;
 }
+
+// Pool room segment runs from z = 0 to z = segment_length. Raised ledge on left, doorway to a dark side room on right,
+// cross wall with a square opening at z = 0 so rooms repeat into distance
+MeshData build_tunnel_walls(float segment_length, float half_width, float wall_height)
+{
+	MeshData walls_mesh;
+	glm::vec3 tile_colour(1.0f);
+	glm::vec3 waterline_colour(0.62f, 0.78f, 0.74f);
+	glm::vec3 coping_colour(0.82f, 0.8f, 0.72f);
+	const float ledge_width = 1.4f;
+	const float ledge_top = 0.4f;
+	const float doorway_start = 6.0f, doorway_end = 8.4f, doorway_height = 2.6f;
+	const float half_length = segment_length * 0.5f;
+
+	// Left wall and raised ledge with rounded looking coping edge
+	add_box(walls_mesh, glm::vec3(-half_width - 0.25f, (wall_height - 1.0f) * 0.5f, half_length), glm::vec3(0.25f, (wall_height + 1.0f) * 0.5f, half_length), tile_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(-half_width + ledge_width * 0.5f, (ledge_top - 1.0f) * 0.5f, half_length), glm::vec3(ledge_width * 0.5f, (ledge_top + 1.0f) * 0.5f, half_length), tile_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(-half_width + ledge_width, ledge_top - 0.02f, half_length), glm::vec3(0.09f, 0.06f, half_length), coping_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(-half_width + ledge_width + 0.005f, 0.08f, half_length), glm::vec3(0.01f, 0.1f, half_length), waterline_colour, 0.5f);
+
+	// Right wall in three pieces round doorway, then waterline band
+	add_box(walls_mesh, glm::vec3(half_width + 0.25f, (wall_height - 1.0f) * 0.5f, doorway_start * 0.5f), glm::vec3(0.25f, (wall_height + 1.0f) * 0.5f, doorway_start * 0.5f), tile_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(half_width + 0.25f, (wall_height - 1.0f) * 0.5f, (doorway_end + segment_length) * 0.5f), glm::vec3(0.25f, (wall_height + 1.0f) * 0.5f, (segment_length - doorway_end) * 0.5f), tile_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(half_width + 0.25f, (doorway_height + wall_height) * 0.5f, (doorway_start + doorway_end) * 0.5f), glm::vec3(0.25f, (wall_height - doorway_height) * 0.5f, (doorway_end - doorway_start) * 0.5f), tile_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(half_width - 0.005f, 0.08f, doorway_start * 0.5f), glm::vec3(0.01f, 0.1f, doorway_start * 0.5f), waterline_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(half_width - 0.005f, 0.08f, (doorway_end + segment_length) * 0.5f), glm::vec3(0.01f, 0.1f, (segment_length - doorway_end) * 0.5f), waterline_colour, 0.5f);
+
+	// Side room behind doorway: dry tiled floor one step up, own ceiling so it stays dim
+	float room_depth = 3.2f;
+	float room_centre_x = half_width + 0.5f + room_depth * 0.5f;
+	float room_start_z = doorway_start - 0.6f, room_end_z = doorway_end + 0.6f;
+	add_box(walls_mesh, glm::vec3(room_centre_x, 0.05f, (room_start_z + room_end_z) * 0.5f), glm::vec3(room_depth * 0.5f + 0.25f, 0.15f, (room_end_z - room_start_z) * 0.5f), tile_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(half_width + 0.75f + room_depth, 1.5f, (room_start_z + room_end_z) * 0.5f), glm::vec3(0.25f, 1.6f, (room_end_z - room_start_z) * 0.5f + 0.25f), tile_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(room_centre_x, 1.5f, room_start_z - 0.25f), glm::vec3(room_depth * 0.5f + 0.25f, 1.6f, 0.25f), tile_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(room_centre_x, 1.5f, room_end_z + 0.25f), glm::vec3(room_depth * 0.5f + 0.25f, 1.6f, 0.25f), tile_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(room_centre_x, 3.1f, (room_start_z + room_end_z) * 0.5f), glm::vec3(room_depth * 0.5f + 0.5f, 0.2f, (room_end_z - room_start_z) * 0.5f + 0.5f), tile_colour * 0.9f, 0.5f);
+	// Small bench left in side room
+	add_box(walls_mesh, glm::vec3(half_width + 0.75f + room_depth - 0.45f, 0.45f, (room_start_z + room_end_z) * 0.5f), glm::vec3(0.22f, 0.04f, 0.9f), coping_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(half_width + 0.75f + room_depth - 0.45f, 0.32f, (room_start_z + room_end_z) * 0.5f), glm::vec3(0.18f, 0.12f, 0.8f), coping_colour * 0.9f, 0.5f);
+
+	// Cross wall at z = 0 with a square opening, thick enough to read as a passage
+	const float opening_half_width = 1.6f, opening_height = 3.2f;
+	float side_piece_width = half_width - opening_half_width;
+	add_box(walls_mesh, glm::vec3(-opening_half_width - side_piece_width * 0.5f, (wall_height - 1.0f) * 0.5f, 0.0f), glm::vec3(side_piece_width * 0.5f, (wall_height + 1.0f) * 0.5f, 0.3f), tile_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(opening_half_width + side_piece_width * 0.5f, (wall_height - 1.0f) * 0.5f, 0.0f), glm::vec3(side_piece_width * 0.5f, (wall_height + 1.0f) * 0.5f, 0.3f), tile_colour, 0.5f);
+	add_box(walls_mesh, glm::vec3(0.0f, (opening_height + wall_height) * 0.5f, 0.0f), glm::vec3(opening_half_width, (wall_height - opening_height) * 0.5f, 0.3f), tile_colour, 0.5f);
+	return walls_mesh;
+}
+
+MeshData build_tunnel_ceiling(float segment_length, float half_width, float wall_height)
+{
+	MeshData ceiling_mesh;
+	// Solid tiled ceiling, light passes it so room reads as bright and diffuse like an indoor pool
+	add_box(ceiling_mesh, glm::vec3(0.0f, wall_height + 0.15f, segment_length * 0.5f), glm::vec3(half_width + 0.5f, 0.15f, segment_length * 0.5f), glm::vec3(0.96f), 0.5f);
+	return ceiling_mesh;
+}
+
+MeshData build_tunnel_light_strip(float segment_length, float wall_height)
+{
+	MeshData strip_mesh;
+	// Two flat rectangular panels set into ceiling of each room
+	for (float panel_z : { segment_length * 0.3f, segment_length * 0.75f }) {
+		add_box(strip_mesh, glm::vec3(0.0f, wall_height - 0.01f, panel_z), glm::vec3(0.9f, 0.02f, 0.45f), glm::vec3(1.0f, 0.99f, 0.94f), 1.0f);
+	}
+	return strip_mesh;
+}
+
+// Chrome pool ladder on ledge edge: two bent rails and three treads
+MeshData build_pool_ladder()
+{
+	MeshData ladder_mesh;
+	glm::vec3 metal_colour(0.8f, 0.83f, 0.85f);
+	for (float rail_z : { 10.8f, 11.45f }) {
+		glm::vec3 rail_bottom(-2.45f, -0.6f, rail_z);
+		glm::vec3 rail_top(-2.45f, 0.95f, rail_z);
+		glm::vec3 rail_over(-2.72f, 1.1f, rail_z);
+		glm::vec3 rail_down(-2.95f, 0.95f, rail_z);
+		glm::vec3 rail_foot(-2.95f, 0.38f, rail_z);
+		add_oriented_prism(ladder_mesh, rail_bottom, rail_top, 6, 0.025f, 0.025f, metal_colour, 1.0f);
+		add_oriented_prism(ladder_mesh, rail_top, rail_over, 6, 0.025f, 0.025f, metal_colour, 1.0f);
+		add_oriented_prism(ladder_mesh, rail_over, rail_down, 6, 0.025f, 0.025f, metal_colour, 1.0f);
+		add_oriented_prism(ladder_mesh, rail_down, rail_foot, 6, 0.025f, 0.025f, metal_colour, 1.0f);
+	}
+	for (float tread_height : { -0.3f, 0.0f, 0.3f }) {
+		add_box(ladder_mesh, glm::vec3(-2.5f, tread_height, 11.125f), glm::vec3(0.05f, 0.015f, 0.32f), metal_colour, 1.0f);
+	}
+	return ladder_mesh;
+}
+}
+
+namespace {
+using namespace mesh_builder;
+
+// Half ring extruded along depth axis, for tiled arches. Angle runs from right side over top to left side
+void add_arch_ring(MeshData &target_mesh, glm::vec3 spring_centre, glm::vec3 right_axis, glm::vec3 depth_axis,
+	float inner_radius, float outer_radius, float half_depth, int segment_count, glm::vec3 face_colour, float uv_per_metre)
+{
+	const glm::vec3 up_axis(0.0f, 1.0f, 0.0f);
+	auto ring_point = [&](float angle, float radius, float depth_sign) {
+		return spring_centre + right_axis * (std::cos(angle) * radius) + up_axis * (std::sin(angle) * radius) + depth_axis * (half_depth * depth_sign);
+	};
+	for (int segment_index = 0; segment_index < segment_count; ++segment_index) {
+		float start_angle = 3.14159265f * segment_index / segment_count;
+		float end_angle = 3.14159265f * (segment_index + 1) / segment_count;
+		for (float depth_sign : { -1.0f, 1.0f }) {
+			add_flat_quad_corners(target_mesh, ring_point(start_angle, inner_radius, depth_sign), ring_point(end_angle, inner_radius, depth_sign),
+				ring_point(end_angle, outer_radius, depth_sign), ring_point(start_angle, outer_radius, depth_sign), face_colour, uv_per_metre);
+		}
+		// Underside of arch, what player sees walking under it
+		add_flat_quad_corners(target_mesh, ring_point(start_angle, inner_radius, -1.0f), ring_point(end_angle, inner_radius, -1.0f),
+			ring_point(end_angle, inner_radius, 1.0f), ring_point(start_angle, inner_radius, 1.0f), face_colour, uv_per_metre);
+	}
+}
+
+// Flat panel shaped like a doorway with round top, lying in a wall plane
+void add_round_top_panel(MeshData &target_mesh, glm::vec3 bottom_centre, glm::vec3 right_axis, float half_width, float straight_height, int segment_count, glm::vec3 face_colour)
+{
+	const glm::vec3 up_axis(0.0f, 1.0f, 0.0f);
+	glm::vec3 spring_centre = bottom_centre + up_axis * straight_height;
+	add_flat_quad_corners(target_mesh, bottom_centre - right_axis * half_width, bottom_centre + right_axis * half_width,
+		spring_centre + right_axis * half_width, spring_centre - right_axis * half_width, face_colour, 0.5f);
+	for (int segment_index = 0; segment_index < segment_count; ++segment_index) {
+		float start_angle = 3.14159265f * segment_index / segment_count;
+		float end_angle = 3.14159265f * (segment_index + 1) / segment_count;
+		add_flat_triangle(target_mesh, spring_centre,
+			spring_centre + right_axis * (std::cos(start_angle) * half_width) + up_axis * (std::sin(start_angle) * half_width),
+			spring_centre + right_axis * (std::cos(end_angle) * half_width) + up_axis * (std::sin(end_angle) * half_width), face_colour, 0.5f);
+	}
+}
+
+// Round topped opening in a wall: dark backing panel, tiled frame ring and two jambs standing out from wall
+void add_arched_alcove(MeshData &target_mesh, glm::vec3 bottom_centre, glm::vec3 right_axis, glm::vec3 out_of_wall_axis,
+	float half_width, float straight_height, glm::vec3 frame_colour, glm::vec3 shadow_colour)
+{
+	add_round_top_panel(target_mesh, bottom_centre - out_of_wall_axis * 0.01f, right_axis, half_width, straight_height, 10, shadow_colour);
+	glm::vec3 frame_centre = bottom_centre + glm::vec3(0.0f, straight_height, 0.0f) + out_of_wall_axis * 0.08f;
+	add_arch_ring(target_mesh, frame_centre, right_axis, out_of_wall_axis, half_width, half_width + 0.22f, 0.08f, 10, frame_colour, 0.5f);
+	for (float side_sign : { -1.0f, 1.0f }) {
+		glm::vec3 jamb_centre = bottom_centre + right_axis * (side_sign * (half_width + 0.11f)) + glm::vec3(0.0f, straight_height * 0.5f, 0.0f) + out_of_wall_axis * 0.08f;
+		glm::vec3 jamb_half_extents = glm::abs(right_axis) * 0.11f + glm::vec3(0.0f, straight_height * 0.5f, 0.0f) + glm::abs(out_of_wall_axis) * 0.08f;
+		add_box(target_mesh, jamb_centre, jamb_half_extents, frame_colour, 0.5f);
+	}
+}
 }
 
 namespace prop_meshes {
+// Room runs z = 0 to 16, corridor x = -4 to 4, ledge on left is x = -4 to -2.6 and 0.4 high,
+// right wall has doorway at z = 6 to 8.4, ceiling at 4.5
+MeshData build_pool_room_dressing(int variant_index)
+{
+	MeshData dressing_mesh;
+	glm::vec3 tile_colour(1.0f);
+	glm::vec3 shadow_colour(0.07f, 0.09f, 0.08f);
+	const glm::vec3 along_x(1.0f, 0.0f, 0.0f), along_z(0.0f, 0.0f, 1.0f);
+	if (variant_index == 0) {
+		// Two tiled arches across water, like looking down a row of rings
+		for (float arch_z : { 3.6f, 12.4f }) {
+			add_arch_ring(dressing_mesh, glm::vec3(0.0f, 0.75f, arch_z), along_x, along_z, 3.3f, 3.75f, 0.3f, 12, tile_colour, 0.5f);
+			for (float side_sign : { -1.0f, 1.0f }) {
+				add_box(dressing_mesh, glm::vec3(side_sign * 3.525f, 0.375f - 0.5f, arch_z), glm::vec3(0.225f, 0.375f + 0.5f, 0.3f), tile_colour, 0.5f);
+			}
+		}
+		// Low tiled step along foot of right wall
+		add_box(dressing_mesh, glm::vec3(3.75f, 0.12f, 12.0f), glm::vec3(0.25f, 0.12f, 3.4f), tile_colour * 0.97f, 0.5f);
+	} else if (variant_index == 1) {
+		// Stairs climb out of water onto ledge and up along left wall to a dark doorway
+		const int step_count = 6;
+		for (int step_index = 0; step_index < step_count; ++step_index) {
+			float step_top = 0.4f + 0.3f * (step_index + 1);
+			float step_start_z = 8.6f + 0.55f * step_index;
+			add_box(dressing_mesh, glm::vec3(-3.4f, (step_top - 0.5f) * 0.5f, step_start_z + 0.275f + (16.0f - step_start_z - 0.55f) * 0.5f),
+				glm::vec3(0.6f, (step_top + 0.5f) * 0.5f, 0.275f + (16.0f - step_start_z - 0.55f) * 0.5f), tile_colour, 0.5f);
+		}
+		// Two steps down from ledge into water, so stairs seem to rise from pool
+		add_box(dressing_mesh, glm::vec3(-2.35f, 0.13f, 6.0f), glm::vec3(0.25f, 0.13f, 1.2f), tile_colour, 0.5f);
+		add_arched_alcove(dressing_mesh, glm::vec3(-3.99f, 2.2f, 14.6f), along_z, along_x, 0.55f, 1.3f, tile_colour, shadow_colour);
+		// Arched opening into dark on right wall
+		add_arched_alcove(dressing_mesh, glm::vec3(3.99f, -0.3f, 12.6f), along_z, -along_x, 0.9f, 1.9f, tile_colour, shadow_colour);
+	} else {
+		// Square pillars standing in water, tall windows glow between them
+		for (float pillar_z : { 3.0f, 9.8f, 14.2f }) {
+			add_box(dressing_mesh, glm::vec3(2.7f, 1.9f, pillar_z), glm::vec3(0.32f, 2.6f, 0.32f), tile_colour, 0.5f);
+		}
+		add_arched_alcove(dressing_mesh, glm::vec3(-3.99f, 0.4f, 4.6f), along_z, along_x, 0.6f, 1.6f, tile_colour, shadow_colour);
+	}
+	return dressing_mesh;
+}
+
+MeshData build_pool_room_glow(int variant_index)
+{
+	MeshData glow_mesh;
+	glm::vec3 daylight_colour(1.0f, 0.95f, 0.82f);
+	const glm::vec3 along_z(0.0f, 0.0f, 1.0f);
+	if (variant_index == 0) {
+		// Tall bright slit with round top on right wall, as if sun lies outside
+		add_round_top_panel(glow_mesh, glm::vec3(3.985f, 0.2f, 12.4f), along_z, 0.3f, 2.6f, 8, daylight_colour);
+	} else if (variant_index == 1) {
+		// Narrow slit at top of stairs
+		add_round_top_panel(glow_mesh, glm::vec3(-3.985f, 2.6f, 15.5f), along_z, 0.12f, 1.2f, 6, daylight_colour);
+	} else {
+		for (float window_z : { 11.9f, 15.0f }) {
+			add_round_top_panel(glow_mesh, glm::vec3(3.985f, 0.6f, window_z), along_z, 0.45f, 2.3f, 8, daylight_colour);
+		}
+	}
+	return glow_mesh;
+}
+
 // Small night bedroom, x and z in [-2, 2], ceiling at 2.5, door in back wall (z = -2), window in left wall (x = -2)
 namespace {
 const float room_half_size = 2.0f;

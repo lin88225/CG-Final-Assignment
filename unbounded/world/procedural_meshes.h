@@ -48,6 +48,15 @@ namespace prop_meshes {
 	MeshData build_flower_clump(uint32_t shape_seed, bool is_distant_version);
 	MeshData build_tall_stem_grass();
 
+	MeshData build_tunnel_walls(float segment_length, float half_width, float wall_height);
+	MeshData build_tunnel_ceiling(float segment_length, float half_width, float wall_height);
+	MeshData build_tunnel_light_strip(float segment_length, float wall_height);
+	MeshData build_pool_ladder();
+	// Tiled dressing for one pool room, variant picks arches, stairs or tall windows
+	MeshData build_pool_room_dressing(int variant_index);
+	// Glowing openings that go with each dressing variant, drawn with an emissive material
+	MeshData build_pool_room_glow(int variant_index);
+
 	MeshData build_house_floor();
 	MeshData build_house_walls();
 	MeshData build_house_ceiling();

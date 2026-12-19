@@ -141,10 +141,14 @@ void enter_world(int world_index)
 		application.entry_door.hide();
 		application.exit_door.spawn(world.fixed_door_position, 0.0f, false);
 	}
+	bool limit_camera = !world.is_infinite || world.is_corridor;
 	if (!world.is_infinite) {
 		application.follow_camera.set_eye_limits(glm::vec3(-1.75f, 0.3f, -1.75f), glm::vec3(1.75f, 2.3f, 1.3f), true);
+	} else if (world.is_corridor) {
+		// Eye stays inside cross wall openings so it never cuts through tiles
+		application.follow_camera.set_eye_limits(glm::vec3(-1.35f, 0.3f, -1e9f), glm::vec3(1.35f, 2.9f, 1e9f), true);
 	} else {
-		application.follow_camera.set_eye_limits(glm::vec3(0.0f), glm::vec3(0.0f), false);
+		application.follow_camera.set_eye_limits(glm::vec3(0.0f), glm::vec3(0.0f), limit_camera);
 	}
 	// Closer camera in small room, usual distance outside
 	application.follow_camera.orbit_distance = world.is_infinite ? 3.6f : 2.6f;

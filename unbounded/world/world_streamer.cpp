@@ -473,6 +473,19 @@ glm::vec3 WorldStreamer::push_out_of_props(glm::vec3 local_position, float body_
 	if (!active_world || !catalogue) {
 		return local_position;
 	}
+	// Corridor cross walls: outside opening, push back to nearer side of wall
+	if (active_world->is_corridor && active_world->corridor_portal_half_width > 0.0f) {
+		glm::dvec2 origin_offset = absolute_origin();
+		double absolute_x = local_position.x + origin_offset.x;
+		double absolute_z = local_position.z + origin_offset.y;
+		double wall_z = std::round(absolute_z / chunk_size) * chunk_size;
+		double wall_reach = 0.3 + body_radius;
+		bool outside_opening = std::fabs(absolute_x) > active_world->corridor_portal_half_width - body_radius;
+		if (outside_opening && std::fabs(absolute_z - wall_z) < wall_reach) {
+			absolute_z = absolute_z < wall_z ? wall_z - wall_reach : wall_z + wall_reach;
+			local_position.z = static_cast<float>(absolute_z - origin_offset.y);
+		}
+	}
 	// Room furniture and buildings: push out of each grown rectangle along its shallowest side
 	// Rectangles are in absolute ground coordinates, so they stay put when origin moves
 	glm::dvec2 rectangle_origin = absolute_origin();

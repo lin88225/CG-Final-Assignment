@@ -124,6 +124,29 @@ void PropCatalogue::build_all_props()
 	}
 	add_prop("frost_grass", prop_meshes::build_tall_stem_grass(), dry_plant_material);
 
+	// Pool rooms: tiled walls cast shadows, ceiling lets light through so rooms stay bright
+	PropMaterial tile_material;
+	tile_material.texture_name = "cream_tiles";
+	add_prop("tunnel_walls", prop_meshes::build_tunnel_walls(16.0f, 4.0f, 4.5f), tile_material);
+	PropMaterial ceiling_tile_material;
+	ceiling_tile_material.texture_name = "cream_tiles";
+	ceiling_tile_material.casts_shadow = false;
+	add_prop("tunnel_ceiling", prop_meshes::build_tunnel_ceiling(16.0f, 4.0f, 4.5f), ceiling_tile_material);
+	PropMaterial strip_light_material;
+	strip_light_material.emissive_strength = 2.5f;
+	strip_light_material.casts_shadow = false;
+	add_prop("tunnel_light_strip", prop_meshes::build_tunnel_light_strip(16.0f, 4.5f), strip_light_material);
+	PropMaterial ladder_material;
+	ladder_material.mirror_reflectivity = 0.25f;
+	add_prop("pool_ladder", prop_meshes::build_pool_ladder(), ladder_material);
+	PropMaterial window_glow_material;
+	window_glow_material.emissive_strength = 3.0f;
+	window_glow_material.casts_shadow = false;
+	for (int variant_index = 0; variant_index < 3; ++variant_index) {
+		add_prop("pool_dressing_" + std::to_string(variant_index), prop_meshes::build_pool_room_dressing(variant_index), tile_material);
+		add_prop("pool_glow_" + std::to_string(variant_index), prop_meshes::build_pool_room_glow(variant_index), window_glow_material);
+	}
+
 	PropMaterial wood_floor_material;
 	wood_floor_material.texture_name = "wood_floor";
 	wood_floor_material.mirror_reflectivity = 0.12f;
@@ -427,6 +450,59 @@ WorldDefinition make_flower_field_world()
 	flower_world.door_spawn_distance = 50.0f;
 	return flower_world;
 }
+
+WorldDefinition make_flooded_tunnel_world()
+{
+	WorldDefinition tunnel_world;
+	tunnel_world.world_name = "pool rooms";
+	tunnel_world.base_seed = 4421U;
+	tunnel_world.is_corridor = true;
+	tunnel_world.chunk_ring_radius = 5;
+	tunnel_world.corridor_half_width = 4.0f;
+	tunnel_world.corridor_left_ledge_width = 1.4f;
+	tunnel_world.corridor_portal_half_width = 1.6f;
+	tunnel_world.sky_zenith_colour = glm::vec3(0.85f, 0.86f, 0.78f);
+	tunnel_world.sky_horizon_colour = glm::vec3(0.85f, 0.86f, 0.78f);
+	// Pale bright haze, far openings melt into light like an empty indoor pool
+	tunnel_world.fog_colour = glm::vec3(0.82f, 0.84f, 0.76f);
+	tunnel_world.fog_density = 0.032f;
+	tunnel_world.key_light_direction = glm::normalize(glm::vec3(0.2f, 1.0f, -0.3f));
+	tunnel_world.key_light_colour = glm::vec3(1.05f, 1.05f, 0.98f);
+	tunnel_world.celestial_direction = glm::vec3(0.0f, 1.0f, 0.0f);
+	tunnel_world.celestial_colour = glm::vec3(0.0f);
+	tunnel_world.celestial_angular_radius = 0.0f;
+	tunnel_world.ambient_sky_colour = glm::vec3(0.5f, 0.52f, 0.46f);
+	tunnel_world.ambient_ground_colour = glm::vec3(0.36f, 0.44f, 0.4f);
+	tunnel_world.exposure = 1.0f;
+	tunnel_world.ground_texture = "pool_tiles";
+	tunnel_world.ground_tint = glm::vec3(1.0f);
+	tunnel_world.ground_uv_per_metre = 0.25f;
+	tunnel_world.ground_mirror_reflectivity = 0.0f;
+
+	for (const char *segment_part : { "tunnel_walls", "tunnel_ceiling", "tunnel_light_strip", "pool_ladder" }) {
+		ScatterRule segment_rule;
+		segment_rule.prop_name = segment_part;
+		segment_rule.placement = ScatterPlacement::corridor_segment;
+		tunnel_world.scatter_rules.push_back(segment_rule);
+	}
+	// Each room picks one of three dressings from its coordinates, glowing windows follow same pick
+	for (const char *dressing_part : { "pool_dressing", "pool_glow" }) {
+		ScatterRule dressing_rule;
+		dressing_rule.prop_name = dressing_part;
+		dressing_rule.variant_count = 3;
+		dressing_rule.placement = ScatterPlacement::corridor_segment;
+		tunnel_world.scatter_rules.push_back(dressing_rule);
+	}
+
+	tunnel_world.particle_style = ParticleStyle::dust;
+	tunnel_world.particle_colour = glm::vec3(1.0f, 1.0f, 0.95f);
+	tunnel_world.particle_count = 250;
+	tunnel_world.trail_style = TrailStyle::ripples;
+	tunnel_world.trail_colour = glm::vec3(1.25f, 1.35f, 1.3f);
+	tunnel_world.tracer_gather_radius = 36.0f;
+	tunnel_world.door_spawn_distance = 70.0f;
+	return tunnel_world;
+}
 }
 
 std::vector<WorldDefinition> build_world_sequence()
@@ -436,5 +512,6 @@ std::vector<WorldDefinition> build_world_sequence()
 		make_desert_world(),
 		make_snow_forest_world(),
 		make_flower_field_world(),
+		make_flooded_tunnel_world(),
 	};
 }

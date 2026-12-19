@@ -213,7 +213,7 @@ void test_idle_fidgets()
 void test_world_sequence()
 {
 	std::vector<WorldDefinition> world_sequence = build_world_sequence();
-	std::vector<std::string> expected_names = { "house", "desert", "snow forest", "flower field" };
+	std::vector<std::string> expected_names = { "house", "desert", "snow forest", "flower field", "pool rooms" };
 	check(world_sequence.size() == expected_names.size(), "every world is in sequence");
 	for (size_t world_index = 0; world_index < std::min(world_sequence.size(), expected_names.size()); ++world_index) {
 		check(world_sequence[world_index].world_name == expected_names[world_index], "world " + std::to_string(world_index) + " is " + expected_names[world_index]);
@@ -229,6 +229,11 @@ void test_world_sequence()
 		seen_seeds.insert(world.base_seed);
 	}
 	check(seen_seeds.size() == world_sequence.size(), "every world has its own seed");
+	bool pool_has_room_variants = false;
+	for (const ScatterRule &scatter_rule : world_sequence[4].scatter_rules) {
+		pool_has_room_variants = pool_has_room_variants || (scatter_rule.prop_name == "pool_dressing" && scatter_rule.variant_count == 3);
+	}
+	check(pool_has_room_variants, "pool rooms pick between three dressings");
 }
 }
 
