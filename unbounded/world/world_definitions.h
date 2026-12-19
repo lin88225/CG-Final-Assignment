@@ -134,6 +134,16 @@ struct WorldDefinition {
 	float ground_feature_size = 30.0f;
 	float ground_mirror_reflectivity = 0.0f;
 	float ground_level = 0.0f;
+	// Above zero: a staircase corridor that falls this many metres per metre walked toward minus z, for ever
+	// Height goes up and down with floating origin, so heights stay small however far player descends
+	float descent_rise_per_metre = 0.0f;
+	// Tread depth of descending stairs, player stands on treads so feet step down
+	float descent_tread_depth = 0.4f;
+	// Streamed ground is collision only, stairs or other props draw floor
+	bool hide_streamed_ground = false;
+	// Camera overrides, zero keeps usual distance and pitch
+	float camera_orbit_distance = 0.0f;
+	float camera_orbit_pitch = 0.0f;
 
 	std::vector<ScatterRule> scatter_rules;
 	std::vector<FixedPlacement> fixed_placements;

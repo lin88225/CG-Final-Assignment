@@ -326,7 +326,7 @@ void FramePipeline::draw_world_geometry(const FrameInputs &frame_inputs, const S
 	}
 
 	// Ground chunks, open water switches on sky mirror for this draw only
-	if (world.is_infinite) {
+	if (world.is_infinite && !world.hide_streamed_ground) {
 		PropMaterial ground_material;
 		ground_material.texture_name = world.ground_texture;
 		bind_material(ground_material);

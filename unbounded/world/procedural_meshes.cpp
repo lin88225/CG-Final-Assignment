@@ -802,6 +802,68 @@ MeshData build_pool_room_glow(int variant_index)
 	return glow_mesh;
 }
 
+// Stairwell runs z = 0 to 16 inside one chunk, walls at x = -2 and 2. Height rises with z, so walking toward minus z goes down
+MeshData build_stairwell_segment(float rise_per_metre, float tread_depth)
+{
+	MeshData stair_mesh;
+	glm::vec3 concrete_colour(0.62f, 0.64f, 0.66f);
+	glm::vec3 nosing_colour(0.82f, 0.78f, 0.66f);
+	glm::vec3 wall_colour(0.55f, 0.6f, 0.6f);
+	glm::vec3 rail_colour(0.3f, 0.32f, 0.34f);
+	glm::vec3 door_colour(0.32f, 0.24f, 0.2f);
+	const float segment_length = 16.0f, half_width = 2.0f;
+	int tread_count = static_cast<int>(std::round(segment_length / tread_depth));
+	for (int tread_index = 0; tread_index < tread_count; ++tread_index) {
+		float tread_centre_z = (tread_index + 0.5f) * tread_depth;
+		float tread_top = rise_per_metre * tread_centre_z;
+		add_box(stair_mesh, glm::vec3(0.0f, tread_top - 0.6f, tread_centre_z), glm::vec3(half_width, 0.6f, tread_depth * 0.5f), concrete_colour, 0.6f);
+		// Worn pale edge on each step, makes flight readable in dark
+		add_box(stair_mesh, glm::vec3(0.0f, tread_top - 0.01f, tread_index * tread_depth + 0.04f), glm::vec3(half_width - 0.05f, 0.015f, 0.04f), nosing_colour, 0.6f);
+	}
+	// Side walls follow slope
+	auto sloped_height = [&](float z_position, float offset) { return rise_per_metre * z_position + offset; };
+	for (float side_sign : { -1.0f, 1.0f }) {
+		float wall_x = side_sign * half_width;
+		add_flat_quad_corners(stair_mesh, glm::vec3(wall_x, sloped_height(0.0f, -1.2f), 0.0f), glm::vec3(wall_x, sloped_height(segment_length, -1.2f), segment_length),
+			glm::vec3(wall_x, sloped_height(segment_length, 3.6f), segment_length), glm::vec3(wall_x, sloped_height(0.0f, 3.6f), 0.0f), wall_colour, 0.35f);
+		// Handrail on brackets, parallel to stairs
+		float rail_x = side_sign * (half_width - 0.12f);
+		add_oriented_prism(stair_mesh, glm::vec3(rail_x, sloped_height(0.0f, 0.95f), 0.0f), glm::vec3(rail_x, sloped_height(segment_length, 0.95f), segment_length), 6, 0.025f, 0.025f, rail_colour, 1.0f);
+		for (float bracket_z : { 2.0f, 6.0f, 10.0f, 14.0f }) {
+			add_box(stair_mesh, glm::vec3(side_sign * (half_width - 0.06f), sloped_height(bracket_z, 0.92f), bracket_z), glm::vec3(0.06f, 0.012f, 0.012f), rail_colour, 1.0f);
+		}
+	}
+	// A shut door in right wall every flight, floors passed on way down
+	float door_z = 8.0f;
+	float door_base = sloped_height(door_z, 0.0f);
+	add_box(stair_mesh, glm::vec3(half_width - 0.02f, door_base + 1.0f, door_z), glm::vec3(0.03f, 1.0f, 0.45f), door_colour, 1.0f);
+	add_box(stair_mesh, glm::vec3(half_width - 0.03f, door_base + 2.05f, door_z), glm::vec3(0.04f, 0.06f, 0.55f), wall_colour * 0.8f, 1.0f);
+	for (float jamb_side : { -1.0f, 1.0f }) {
+		add_box(stair_mesh, glm::vec3(half_width - 0.03f, door_base + 1.0f, door_z + jamb_side * 0.5f), glm::vec3(0.04f, 1.05f, 0.05f), wall_colour * 0.8f, 1.0f);
+	}
+	add_box(stair_mesh, glm::vec3(half_width - 0.07f, door_base + 1.0f, door_z - 0.33f), glm::vec3(0.03f, 0.015f, 0.05f), nosing_colour, 1.0f);
+	return stair_mesh;
+}
+
+MeshData build_stairwell_ceiling(float rise_per_metre)
+{
+	MeshData ceiling_mesh;
+	glm::vec3 ceiling_colour(0.48f, 0.52f, 0.54f);
+	add_flat_quad_corners(ceiling_mesh, glm::vec3(-2.0f, 3.4f, 0.0f), glm::vec3(2.0f, 3.4f, 0.0f),
+		glm::vec3(2.0f, 3.4f + rise_per_metre * 16.0f, 16.0f), glm::vec3(-2.0f, 3.4f + rise_per_metre * 16.0f, 16.0f), ceiling_colour, 0.35f);
+	return ceiling_mesh;
+}
+
+MeshData build_stairwell_lamps(float rise_per_metre)
+{
+	MeshData lamp_mesh;
+	glm::vec3 lamp_colour(1.0f, 0.82f, 0.55f);
+	// Two caged bulkhead lamps per flight, one on each wall
+	add_box(lamp_mesh, glm::vec3(-1.97f, rise_per_metre * 4.0f + 2.2f, 4.0f), glm::vec3(0.04f, 0.08f, 0.12f), lamp_colour, 1.0f);
+	add_box(lamp_mesh, glm::vec3(1.97f, rise_per_metre * 12.0f + 2.2f, 12.0f), glm::vec3(0.04f, 0.08f, 0.12f), lamp_colour, 1.0f);
+	return lamp_mesh;
+}
+
 // Plaster block standing in sea. Inside is x = -2.2 to 2.2, z = -2.6 to 7.6, ceiling at 4.2
 // Big opening in front wall at z = -2.6, a narrow door slot in right wall near back
 MeshData build_white_arrival_building()

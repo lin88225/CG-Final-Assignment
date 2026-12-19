@@ -146,6 +146,19 @@ void PropCatalogue::build_all_props()
 		add_prop("pool_dressing_" + std::to_string(variant_index), prop_meshes::build_pool_room_dressing(variant_index), tile_material);
 		add_prop("pool_glow_" + std::to_string(variant_index), prop_meshes::build_pool_room_glow(variant_index), window_glow_material);
 	}
+	// Endless stairwell: concrete flights, ceiling that lets light through, warm wall lamps
+	const float stair_rise_per_metre = 0.5f;
+	PropMaterial stair_material;
+	stair_material.texture_name = "plaster";
+	add_prop("stairwell_segment", prop_meshes::build_stairwell_segment(stair_rise_per_metre, 0.4f), stair_material);
+	PropMaterial stair_ceiling_material;
+	stair_ceiling_material.texture_name = "plaster";
+	stair_ceiling_material.casts_shadow = false;
+	add_prop("stairwell_ceiling", prop_meshes::build_stairwell_ceiling(stair_rise_per_metre), stair_ceiling_material);
+	PropMaterial stair_lamp_material;
+	stair_lamp_material.emissive_strength = 4.0f;
+	stair_lamp_material.casts_shadow = false;
+	add_prop("stairwell_lamps", prop_meshes::build_stairwell_lamps(stair_rise_per_metre), stair_lamp_material);
 	PropMaterial plaster_material;
 	plaster_material.texture_name = "plaster";
 	add_prop("white_arrival_building", prop_meshes::build_white_arrival_building(), plaster_material);
@@ -512,6 +525,50 @@ WorldDefinition make_flooded_tunnel_world()
 }
 }
 
+WorldDefinition make_stairwell_world()
+{
+	WorldDefinition stair_world;
+	stair_world.world_name = "stairwell";
+	stair_world.base_seed = 6637U;
+	stair_world.is_corridor = true;
+	stair_world.chunk_ring_radius = 4;
+	stair_world.corridor_half_width = 2.0f;
+	// Stairs fall half a metre per metre, two treads of 0.2 m rise per metre
+	stair_world.descent_rise_per_metre = 0.5f;
+	stair_world.descent_tread_depth = 0.4f;
+	stair_world.hide_streamed_ground = true;
+	stair_world.camera_orbit_distance = 2.8f;
+	stair_world.camera_orbit_pitch = 0.45f;
+	stair_world.sky_zenith_colour = glm::vec3(0.02f, 0.025f, 0.04f);
+	stair_world.sky_horizon_colour = glm::vec3(0.03f, 0.035f, 0.05f);
+	// Stairs vanish into dark below, fog hides end of loaded flights
+	stair_world.fog_colour = glm::vec3(0.03f, 0.035f, 0.05f);
+	stair_world.fog_density = 0.075f;
+	stair_world.key_light_direction = glm::normalize(glm::vec3(0.35f, 1.0f, 0.25f));
+	stair_world.key_light_colour = glm::vec3(0.3f, 0.27f, 0.22f);
+	stair_world.celestial_direction = glm::vec3(0.0f, 1.0f, 0.0f);
+	stair_world.celestial_colour = glm::vec3(0.0f);
+	stair_world.celestial_angular_radius = 0.0f;
+	stair_world.ambient_sky_colour = glm::vec3(0.09f, 0.1f, 0.13f);
+	stair_world.ambient_ground_colour = glm::vec3(0.05f, 0.05f, 0.07f);
+	stair_world.exposure = 1.1f;
+	stair_world.ground_texture = "plain";
+	for (const char *segment_part : { "stairwell_segment", "stairwell_ceiling", "stairwell_lamps" }) {
+		ScatterRule segment_rule;
+		segment_rule.prop_name = segment_part;
+		segment_rule.placement = ScatterPlacement::corridor_segment;
+		stair_world.scatter_rules.push_back(segment_rule);
+	}
+	stair_world.particle_style = ParticleStyle::dust;
+	stair_world.particle_colour = glm::vec3(0.9f, 0.85f, 0.75f);
+	stair_world.particle_count = 200;
+	stair_world.trail_style = TrailStyle::footprints;
+	stair_world.trail_colour = glm::vec3(0.72f, 0.72f, 0.7f);
+	stair_world.tracer_gather_radius = 24.0f;
+	stair_world.door_spawn_distance = 60.0f;
+	return stair_world;
+}
+
 WorldDefinition make_sky_mirror_world()
 {
 	WorldDefinition sky_world;
@@ -582,6 +639,7 @@ std::vector<WorldDefinition> build_world_sequence()
 		make_snow_forest_world(),
 		make_flower_field_world(),
 		make_flooded_tunnel_world(),
+		make_stairwell_world(),
 		make_sky_mirror_world(),
 	};
 }

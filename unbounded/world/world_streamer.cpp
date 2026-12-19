@@ -109,6 +109,12 @@ float WorldStreamer::ground_height_at(float local_x, float local_z) const
 	if (!active_world || !active_world->is_infinite) {
 		return active_world ? active_world->ground_level : 0.0f;
 	}
+	if (active_world->descent_rise_per_metre > 0.0f) {
+		// Height of tread underfoot, in local terms: origin shifts carry stair height with them
+		float tread_depth = active_world->descent_tread_depth;
+		float tread_centre_z = (std::floor(local_z / tread_depth) + 0.5f) * tread_depth;
+		return active_world->ground_level + active_world->descent_rise_per_metre * tread_centre_z;
+	}
 	// Match triangulated ground exactly, so feet sit on visible surface
 	glm::dvec2 origin_offset = absolute_origin();
 	double absolute_x = local_x + origin_offset.x;
@@ -162,7 +168,9 @@ glm::vec3 WorldStreamer::clamp_to_walkable_area(glm::vec3 local_position) const
 glm::vec3 WorldStreamer::chunk_local_offset(const WorldChunk &world_chunk) const
 {
 	float local_corner_z = static_cast<float>(world_chunk.chunk_z - origin_chunk_z) * chunk_size;
-	return glm::vec3(static_cast<float>(world_chunk.chunk_x - origin_chunk_x) * chunk_size, 0.0f, local_corner_z);
+	// Descending stairs: each chunk starts lower than one behind it
+	float descent_height = active_world ? active_world->descent_rise_per_metre * local_corner_z : 0.0f;
+	return glm::vec3(static_cast<float>(world_chunk.chunk_x - origin_chunk_x) * chunk_size, descent_height, local_corner_z);
 }
 
 int WorldStreamer::resolve_prop_index(const ScatterRule &scatter_rule, uint32_t variant_choice) const
@@ -380,7 +388,9 @@ glm::vec3 WorldStreamer::update(glm::vec3 player_local_position, float delta_sec
 		if (shift_chunks_x != 0 || shift_chunks_z != 0) {
 			origin_chunk_x += shift_chunks_x;
 			origin_chunk_z += shift_chunks_z;
-			origin_shift = glm::vec3(-shift_chunks_x * chunk_size, 0.0f, -shift_chunks_z * chunk_size);
+			// On descending stairs everything rises with shift, so local heights stay near zero
+			float shift_z = static_cast<float>(-shift_chunks_z) * chunk_size;
+			origin_shift = glm::vec3(-shift_chunks_x * chunk_size, active_world->descent_rise_per_metre * shift_z, shift_z);
 			player_local_position += origin_shift;
 			for (DriftingObject &drifting_object : drifting_objects) {
 				drifting_object.local_position += origin_shift;

@@ -58,6 +58,12 @@ namespace prop_meshes {
 	MeshData build_pool_room_glow(int variant_index);
 	// White plaster building player steps out of in sky world, big opening faces minus z
 	MeshData build_white_arrival_building();
+	// Sixteen metres of endless stairwell falling toward minus z, rise_per_metre down per metre
+	MeshData build_stairwell_segment(float rise_per_metre, float tread_depth);
+	// Sloped ceiling of stairwell, kept apart so it can let key light through
+	MeshData build_stairwell_ceiling(float rise_per_metre);
+	// Small wall lamps, drawn with an emissive material
+	MeshData build_stairwell_lamps(float rise_per_metre);
 
 	MeshData build_house_floor();
 	MeshData build_house_walls();

@@ -213,8 +213,10 @@ void test_idle_fidgets()
 void test_world_sequence()
 {
 	std::vector<WorldDefinition> world_sequence = build_world_sequence();
-	std::vector<std::string> expected_names = { "house", "desert", "snow forest", "flower field", "pool rooms", "sky mirror" };
-	check(world_sequence.size() == expected_names.size(), "every world is in sequence");
+	std::vector<std::string> expected_names = { "house", "desert", "snow forest", "flower field", "pool rooms", "stairwell", "sky mirror" };
+	check(world_sequence.size() == expected_names.size(), "seven worlds in sequence");
+	const WorldDefinition &stair_world = world_sequence[5];
+	check(stair_world.descent_rise_per_metre > 0.0f && stair_world.is_corridor, "stairwell descends along a corridor");
 	for (size_t world_index = 0; world_index < std::min(world_sequence.size(), expected_names.size()); ++world_index) {
 		check(world_sequence[world_index].world_name == expected_names[world_index], "world " + std::to_string(world_index) + " is " + expected_names[world_index]);
 	}
