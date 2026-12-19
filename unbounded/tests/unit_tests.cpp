@@ -213,7 +213,7 @@ void test_idle_fidgets()
 void test_world_sequence()
 {
 	std::vector<WorldDefinition> world_sequence = build_world_sequence();
-	std::vector<std::string> expected_names = { "house", "desert", "snow forest", "flower field", "pool rooms" };
+	std::vector<std::string> expected_names = { "house", "desert", "snow forest", "flower field", "pool rooms", "sky mirror" };
 	check(world_sequence.size() == expected_names.size(), "every world is in sequence");
 	for (size_t world_index = 0; world_index < std::min(world_sequence.size(), expected_names.size()); ++world_index) {
 		check(world_sequence[world_index].world_name == expected_names[world_index], "world " + std::to_string(world_index) + " is " + expected_names[world_index]);
@@ -227,6 +227,9 @@ void test_world_sequence()
 			check(!world.scatter_rules.empty(), world.world_name + " has foreground props");
 		}
 		seen_seeds.insert(world.base_seed);
+		for (const ScatterRule &scatter_rule : world.scatter_rules) {
+			check(scatter_rule.prop_name.find("low_cloud") == std::string::npos, world.world_name + " has no 3D clouds");
+		}
 	}
 	check(seen_seeds.size() == world_sequence.size(), "every world has its own seed");
 	bool pool_has_room_variants = false;
@@ -234,6 +237,19 @@ void test_world_sequence()
 		pool_has_room_variants = pool_has_room_variants || (scatter_rule.prop_name == "pool_dressing" && scatter_rule.variant_count == 3);
 	}
 	check(pool_has_room_variants, "pool rooms pick between three dressings");
+	const WorldDefinition &sky_world = world_sequence.back();
+	bool has_building = !sky_world.fixed_placements.empty() && sky_world.fixed_placements.front().prop_name == "white_arrival_building";
+	check(has_building, "sky mirror starts in white building");
+	check(sky_world.arrival_clearing_radius > 8.0f, "no props scattered inside arrival building");
+	// Player arrives at origin and walks out through front opening, so origin must not sit inside any wall
+	bool start_is_free = true;
+	bool front_opening_is_free = true;
+	for (const glm::vec4 &rectangle : sky_world.blocking_rectangles) {
+		start_is_free = start_is_free && !(rectangle.x < 0.0f && rectangle.z > 0.0f && rectangle.y < 0.0f && rectangle.w > 0.0f);
+		front_opening_is_free = front_opening_is_free && !(rectangle.x < 0.0f && rectangle.z > 0.0f && rectangle.y < -2.8f && rectangle.w > -2.8f);
+	}
+	check(start_is_free, "arrival point is clear of building walls");
+	check(front_opening_is_free, "front opening of building is clear to walk through");
 }
 }
 

@@ -56,6 +56,8 @@ namespace prop_meshes {
 	MeshData build_pool_room_dressing(int variant_index);
 	// Glowing openings that go with each dressing variant, drawn with an emissive material
 	MeshData build_pool_room_glow(int variant_index);
+	// White plaster building player steps out of in sky world, big opening faces minus z
+	MeshData build_white_arrival_building();
 
 	MeshData build_house_floor();
 	MeshData build_house_walls();
@@ -69,6 +71,8 @@ namespace prop_meshes {
 	MeshData build_door_frame();
 	MeshData build_door_leaf();
 	MeshData build_door_light_plane();
+	MeshData build_empty_door_frame();
+	MeshData build_stepping_slab();
 	MeshData build_outside_ground();
 }
 

@@ -802,6 +802,47 @@ MeshData build_pool_room_glow(int variant_index)
 	return glow_mesh;
 }
 
+// Plaster block standing in sea. Inside is x = -2.2 to 2.2, z = -2.6 to 7.6, ceiling at 4.2
+// Big opening in front wall at z = -2.6, a narrow door slot in right wall near back
+MeshData build_white_arrival_building()
+{
+	MeshData building_mesh;
+	glm::vec3 plaster_colour(0.93f, 0.95f, 1.0f);
+	const float wall_bottom = -1.0f, ceiling_height = 4.2f, roof_top = 4.6f;
+	const float inside_half_width = 2.2f, wall_thickness = 0.4f;
+	const float front_z = -2.6f, back_z = 7.6f;
+	const float opening_half_width = 1.5f, opening_height = 3.3f;
+	float wall_centre_y = (ceiling_height + wall_bottom) * 0.5f;
+	float wall_half_height = (ceiling_height - wall_bottom) * 0.5f;
+	float outer_half_width = inside_half_width + wall_thickness;
+	// Left wall, solid
+	add_box(building_mesh, glm::vec3(-inside_half_width - wall_thickness * 0.5f, wall_centre_y, (front_z + back_z) * 0.5f),
+		glm::vec3(wall_thickness * 0.5f, wall_half_height, (back_z - front_z) * 0.5f + wall_thickness), plaster_colour, 0.35f);
+	// Right wall with a tall slot at z = 4.6 to 5.6, light falls in through it
+	const float slot_start = 4.6f, slot_end = 5.6f;
+	float right_wall_x = inside_half_width + wall_thickness * 0.5f;
+	add_box(building_mesh, glm::vec3(right_wall_x, wall_centre_y, (front_z - wall_thickness + slot_start) * 0.5f),
+		glm::vec3(wall_thickness * 0.5f, wall_half_height, (slot_start - front_z + wall_thickness) * 0.5f), plaster_colour, 0.35f);
+	add_box(building_mesh, glm::vec3(right_wall_x, wall_centre_y, (slot_end + back_z + wall_thickness) * 0.5f),
+		glm::vec3(wall_thickness * 0.5f, wall_half_height, (back_z + wall_thickness - slot_end) * 0.5f), plaster_colour, 0.35f);
+	add_box(building_mesh, glm::vec3(right_wall_x, (3.4f + ceiling_height) * 0.5f, (slot_start + slot_end) * 0.5f),
+		glm::vec3(wall_thickness * 0.5f, (ceiling_height - 3.4f) * 0.5f, (slot_end - slot_start) * 0.5f), plaster_colour, 0.35f);
+	// Back wall
+	add_box(building_mesh, glm::vec3(0.0f, wall_centre_y, back_z + wall_thickness * 0.5f), glm::vec3(outer_half_width, wall_half_height, wall_thickness * 0.5f), plaster_colour, 0.35f);
+	// Front wall round big opening: two sides and a lintel
+	float side_piece_half_width = (inside_half_width - opening_half_width) * 0.5f + wall_thickness * 0.5f;
+	for (float side_sign : { -1.0f, 1.0f }) {
+		add_box(building_mesh, glm::vec3(side_sign * (opening_half_width + side_piece_half_width), wall_centre_y, front_z - wall_thickness * 0.5f),
+			glm::vec3(side_piece_half_width, wall_half_height, wall_thickness * 0.5f), plaster_colour, 0.35f);
+	}
+	add_box(building_mesh, glm::vec3(0.0f, (opening_height + ceiling_height) * 0.5f, front_z - wall_thickness * 0.5f),
+		glm::vec3(opening_half_width, (ceiling_height - opening_height) * 0.5f, wall_thickness * 0.5f), plaster_colour, 0.35f);
+	// Roof slab overhangs a little, its shadow keeps inside cool and dim
+	add_box(building_mesh, glm::vec3(0.0f, (ceiling_height + roof_top) * 0.5f, (front_z + back_z) * 0.5f),
+		glm::vec3(outer_half_width + 0.1f, (roof_top - ceiling_height) * 0.5f, (back_z - front_z) * 0.5f + wall_thickness + 0.1f), plaster_colour * 0.97f, 0.35f);
+	return building_mesh;
+}
+
 // Small night bedroom, x and z in [-2, 2], ceiling at 2.5, door in back wall (z = -2), window in left wall (x = -2)
 namespace {
 const float room_half_size = 2.0f;
@@ -1176,6 +1217,25 @@ MeshData build_door_light_plane()
 	light_mesh.append_mesh(panel, stand_up);
 	light_mesh.append_mesh(panel, glm::rotate(stand_up, 3.14159265f, glm::vec3(1.0f, 0.0f, 0.0f)));
 	return light_mesh;
+}
+
+// Sky world props, built from boxes so they read as low poly blocks
+
+MeshData build_empty_door_frame()
+{
+	MeshData frame_mesh;
+	glm::vec3 frame_colour(0.16f, 0.28f, 0.52f);
+	add_box(frame_mesh, glm::vec3(-0.62f, 1.25f, 0.0f), glm::vec3(0.05f, 1.25f, 0.05f), frame_colour, 1.0f);
+	add_box(frame_mesh, glm::vec3(0.62f, 1.25f, 0.0f), glm::vec3(0.05f, 1.25f, 0.05f), frame_colour, 1.0f);
+	add_box(frame_mesh, glm::vec3(0.0f, 2.5f, 0.0f), glm::vec3(0.67f, 0.05f, 0.05f), frame_colour, 1.0f);
+	return frame_mesh;
+}
+
+MeshData build_stepping_slab()
+{
+	MeshData slab_mesh;
+	add_box(slab_mesh, glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.6f, 0.06f, 0.4f), glm::vec3(0.9f, 0.93f, 0.97f), 1.0f);
+	return slab_mesh;
 }
 
 MeshData build_outside_ground()

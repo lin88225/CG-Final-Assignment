@@ -27,8 +27,15 @@ uniform float shadow_texel_size;
 uniform vec3 point_light_position;
 uniform vec3 point_light_colour;
 uniform float point_light_range;
+uniform vec3 camera_position;
 uniform float time_seconds;
+// Above zero on water floor only, then surface mirrors sky and clouds
+uniform float water_surface_strength;
+uniform float prop_fade_start;
+uniform float prop_fade_end;
 uniform float character_mask_value;
+
+#include "sky_common.glsl"
 
 // One cascade: lit fraction from 3 by 3 PCF, and how far inside map point lies (0 at edge, 1 well inside)
 float sample_cascade(sampler2DShadow cascade_map, mat4 cascade_view_projection, vec3 offset_position, float texel_size, out float inside_amount)
@@ -68,6 +75,14 @@ float sample_shadow(vec3 surface_normal, float light_facing)
 
 void main()
 {
+	// Ordered dither fade, props dissolve in at distance with no fog to hide them
+	if (prop_fade_end > 0.0) {
+		float fade_amount = clamp((length(world_position - camera_position) - prop_fade_start) / (prop_fade_end - prop_fade_start), 0.0, 1.0);
+		int bayer_matrix[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+		ivec2 pixel = ivec2(gl_FragCoord.xy);
+		float threshold = (float(bayer_matrix[(pixel.y & 3) * 4 + (pixel.x & 3)]) + 0.5) / 16.0;
+		if (fade_amount > threshold) discard;
+	}
 	vec3 albedo = texture(albedo_texture, texture_coordinate).rgb * surface_colour;
 	vec3 surface_normal = normalize(world_normal);
 	// Thin two sided props light from whichever side faces camera
@@ -87,5 +102,13 @@ void main()
 	// Hemisphere ambient, sky from above and bounce from ground below
 	vec3 hemisphere_light = mix(ambient_ground_colour, ambient_sky_colour, surface_normal.y * 0.5 + 0.5);
 	ambient_light_output = albedo * hemisphere_light;
+	if (water_surface_strength > 0.0) {
+		// Water mostly mirrors sky, ripples tilt normal, matt part keeps its shadows
+		vec3 view_direction = normalize(world_position - camera_position);
+		float view_distance = length(world_position - camera_position);
+		vec3 rippled_normal = water_ripple_normal(world_position.xz, time_seconds, view_distance);
+		direct_light_output = water_surface_colour(view_direction, rippled_normal, direct_light_output + ambient_light_output);
+		ambient_light_output = vec3(0.0);
+	}
 	view_normal_output = vec4(normalize(mat3(view_matrix) * surface_normal), character_mask_value);
 }

@@ -266,6 +266,8 @@ void WorldStreamer::place_rule(WorldChunk &world_chunk, const ScatterRule &scatt
 			int candidate_prop_index = resolve_prop_index(scatter_rule, variant_choice);
 			bool is_solid = candidate_prop_index >= 0 && catalogue->at(candidate_prop_index).material.collision_radius > 0.0f;
 			double clearing_radius = is_solid ? 4.0 + catalogue->at(candidate_prop_index).material.collision_radius * scatter_rule.maximum_scale : 0.0;
+			// Worlds with a building at arrival keep every prop out of it
+			clearing_radius = std::max(clearing_radius, static_cast<double>(active_world->arrival_clearing_radius));
 			if (std::fabs(absolute_x) < scatter_rule.clear_strip_half_width || absolute_x * absolute_x + absolute_z * absolute_z < clearing_radius * clearing_radius) {
 				continue;
 			}

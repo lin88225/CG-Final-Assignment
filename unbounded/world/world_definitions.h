@@ -103,6 +103,18 @@ struct WorldDefinition {
 	glm::vec3 celestial_colour;
 	float celestial_angular_radius = 0.05f;
 
+	// Painted clouds, zero coverage means clear sky
+	float cloud_coverage = 0.0f;
+	glm::vec3 cloud_lit_colour = glm::vec3(1.0f);
+	glm::vec3 cloud_shadow_colour = glm::vec3(0.7f);
+	// Ground is open water: mirrors sky in raster too, and sky below horizon becomes water
+	bool ground_is_open_water = false;
+	// Props of every kind stay this far from arrival point, leaves room for a building there
+	float arrival_clearing_radius = 0.0f;
+	// Props dither out between these distances, zero switches off, for worlds with no fog to hide ring edge
+	float prop_fade_start = 0.0f;
+	float prop_fade_end = 0.0f;
+
 	// Light, direction points toward light
 	glm::vec3 key_light_direction;
 	glm::vec3 key_light_colour;

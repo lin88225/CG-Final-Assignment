@@ -48,6 +48,14 @@ void set_sky_uniforms(GLuint program_id, const WorldDefinition &world, float tim
 	set_uniform(program_id, "celestial_direction", world.celestial_direction);
 	set_uniform(program_id, "celestial_colour", world.celestial_colour);
 	set_uniform(program_id, "celestial_angular_radius", world.celestial_angular_radius);
+	set_uniform(program_id, "cloud_coverage", world.cloud_coverage);
+	set_uniform(program_id, "cloud_lit_colour", world.cloud_lit_colour);
+	set_uniform(program_id, "cloud_shadow_colour", world.cloud_shadow_colour);
+	set_uniform(program_id, "cloud_time", time_seconds);
+	set_uniform(program_id, "water_horizon_enabled", world.ground_is_open_water ? 1.0f : 0.0f);
+	set_uniform(program_id, "water_albedo", world.ground_tint);
+	set_uniform(program_id, "water_reflectivity", world.ground_mirror_reflectivity);
+	set_uniform(program_id, "water_ambient_colour", world.ambient_sky_colour);
 }
 
 void bind_texture_unit(GLuint program_id, const char *sampler_name, int texture_unit, GLuint texture_id)
@@ -97,13 +105,23 @@ GLuint create_framebuffer(const std::vector<GLuint> &colour_textures, GLuint dep
 	return framebuffer_id;
 }
 
-// Whole shader file as one string
+// Reads a shader and pastes in any file named on an #include line, GLSL 330 has no include of its own
 std::string read_shader_with_includes(const std::string &file_name)
 {
 	std::ifstream shader_stream(resolve_resource_path("shader/" + file_name));
-	std::stringstream shader_source;
-	shader_source << shader_stream.rdbuf();
-	return shader_source.str();
+	std::stringstream expanded_source;
+	std::string source_line;
+	while (std::getline(shader_stream, source_line)) {
+		size_t include_position = source_line.find("#include \"");
+		if (include_position != std::string::npos) {
+			size_t name_start = include_position + 10;
+			size_t name_end = source_line.find('"', name_start);
+			expanded_source << read_shader_with_includes(source_line.substr(name_start, name_end - name_start)) << "\n";
+		} else {
+			expanded_source << source_line << "\n";
+		}
+	}
+	return expanded_source.str();
 }
 
 GLuint load_program(const char *vertex_file, const char *fragment_file)
@@ -312,9 +330,16 @@ void FramePipeline::draw_world_geometry(const FrameInputs &frame_inputs, const S
 		PropMaterial ground_material;
 		ground_material.texture_name = world.ground_texture;
 		bind_material(ground_material);
+		GLint water_location = uniform_location(scene_program.program_id, "water_surface_strength");
+		GLint fade_end_location = uniform_location(scene_program.program_id, "prop_fade_end");
+		if (!is_shadow_pass && world.ground_is_open_water) glUniform1f(water_location, 1.0f);
+		// Ground never fades, it has to meet water drawn by sky pass
+		if (!is_shadow_pass) glUniform1f(fade_end_location, 0.0f);
 		for (const auto &world_chunk : frame_inputs.streamer->loaded_chunks()) {
 			world_chunk->ground_gpu_mesh.draw_instances();
 		}
+		if (!is_shadow_pass && world.ground_is_open_water) glUniform1f(water_location, 0.0f);
+		if (!is_shadow_pass) glUniform1f(fade_end_location, world.prop_fade_end);
 	}
 
 	// Doors, instance lists refreshed every frame because they animate
@@ -442,7 +467,12 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		set_uniform(scene_program->program_id, "point_light_position", world.point_light_position);
 		set_uniform(scene_program->program_id, "point_light_colour", world.point_light_colour);
 		set_uniform(scene_program->program_id, "point_light_range", world.point_light_range);
+		set_uniform(scene_program->program_id, "camera_position", frame_inputs.camera_position);
+		set_uniform(scene_program->program_id, "water_surface_strength", 0.0f);
+		set_uniform(scene_program->program_id, "prop_fade_start", world.prop_fade_start);
+		set_uniform(scene_program->program_id, "prop_fade_end", world.prop_fade_end);
 		set_uniform(scene_program->program_id, "character_mask_value", scene_program == &skinned_scene_program ? 1.0f : 0.0f);
+		set_sky_uniforms(scene_program->program_id, world, frame_inputs.time_seconds);
 		glUniform1i(scene_program->albedo_texture, 0);
 		glUniform1i(scene_program->shadow_map, 1);
 		glActiveTexture(GL_TEXTURE1);

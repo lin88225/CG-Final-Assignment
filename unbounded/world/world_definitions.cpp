@@ -146,6 +146,9 @@ void PropCatalogue::build_all_props()
 		add_prop("pool_dressing_" + std::to_string(variant_index), prop_meshes::build_pool_room_dressing(variant_index), tile_material);
 		add_prop("pool_glow_" + std::to_string(variant_index), prop_meshes::build_pool_room_glow(variant_index), window_glow_material);
 	}
+	PropMaterial plaster_material;
+	plaster_material.texture_name = "plaster";
+	add_prop("white_arrival_building", prop_meshes::build_white_arrival_building(), plaster_material);
 
 	PropMaterial wood_floor_material;
 	wood_floor_material.texture_name = "wood_floor";
@@ -174,6 +177,10 @@ void PropCatalogue::build_all_props()
 	mirror_material.casts_shadow = false;
 	add_prop("house_mirror", prop_meshes::build_house_mirror(), mirror_material);
 
+	PropMaterial frame_material;
+	frame_material.collision_radius = 0.0f;
+	add_prop("empty_door_frame", prop_meshes::build_empty_door_frame(), frame_material);
+	add_prop("stepping_slab", prop_meshes::build_stepping_slab(), PropMaterial());
 	add_prop("outside_ground", prop_meshes::build_outside_ground(), PropMaterial());
 
 	PropMaterial door_frame_material;
@@ -505,6 +512,68 @@ WorldDefinition make_flooded_tunnel_world()
 }
 }
 
+WorldDefinition make_sky_mirror_world()
+{
+	WorldDefinition sky_world;
+	sky_world.world_name = "sky mirror";
+	sky_world.base_seed = 5531U;
+	sky_world.sky_zenith_colour = glm::vec3(0.02f, 0.12f, 0.5f);
+	sky_world.sky_horizon_colour = glm::vec3(0.22f, 0.44f, 0.82f);
+	sky_world.fog_colour = glm::vec3(0.42f, 0.62f, 0.9f);
+	// No fog, water runs to a clean horizon, props dither in instead
+	sky_world.fog_density = 0.0f;
+	sky_world.prop_fade_start = 30.0f;
+	sky_world.prop_fade_end = 44.0f;
+	sky_world.key_light_direction = glm::normalize(glm::vec3(0.35f, 0.75f, -0.55f));
+	sky_world.key_light_colour = glm::vec3(2.2f, 2.1f, 1.95f);
+	sky_world.celestial_direction = sky_world.key_light_direction;
+	sky_world.celestial_colour = glm::vec3(5.0f, 5.0f, 4.6f);
+	sky_world.celestial_angular_radius = 0.035f;
+	sky_world.cloud_coverage = 0.56f;
+	sky_world.cloud_lit_colour = glm::vec3(1.3f, 1.32f, 1.38f);
+	sky_world.cloud_shadow_colour = glm::vec3(0.62f, 0.74f, 0.94f);
+	sky_world.ambient_sky_colour = glm::vec3(0.5f, 0.6f, 0.8f);
+	sky_world.ambient_ground_colour = glm::vec3(0.25f, 0.35f, 0.55f);
+	sky_world.exposure = 0.85f;
+	sky_world.ground_texture = "plain";
+	sky_world.ground_tint = glm::vec3(0.04f, 0.12f, 0.32f);
+	sky_world.ground_mirror_reflectivity = 0.85f;
+	sky_world.ground_is_open_water = true;
+	// Player steps out of a white building, entry door stands inside it behind her
+	sky_world.fixed_placements.push_back({ "white_arrival_building", glm::mat4(1.0f), glm::vec3(1.0f) });
+	sky_world.arrival_clearing_radius = 12.0f;
+	// Walls as rectangles in absolute x and z, minimum then maximum corner
+	sky_world.blocking_rectangles = {
+		glm::vec4(-2.6f, -3.0f, -2.2f, 8.0f),
+		glm::vec4(2.2f, -3.0f, 2.6f, 4.6f),
+		glm::vec4(2.2f, 5.6f, 2.6f, 8.0f),
+		glm::vec4(-2.6f, 7.6f, 2.6f, 8.0f),
+		glm::vec4(-2.6f, -3.0f, -1.5f, -2.6f),
+		glm::vec4(1.5f, -3.0f, 2.6f, -2.6f),
+	};
+
+	ScatterRule frame_rule;
+	frame_rule.prop_name = "empty_door_frame";
+	frame_rule.count_per_chunk = 0.22f;
+	frame_rule.minimum_scale = 0.9f;
+	frame_rule.maximum_scale = 1.3f;
+	sky_world.scatter_rules.push_back(frame_rule);
+
+	ScatterRule slab_rule;
+	slab_rule.prop_name = "stepping_slab";
+	slab_rule.count_per_chunk = 1.5f;
+	slab_rule.minimum_scale = 0.6f;
+	slab_rule.maximum_scale = 1.6f;
+	sky_world.scatter_rules.push_back(slab_rule);
+
+	sky_world.particle_style = ParticleStyle::none;
+	sky_world.trail_style = TrailStyle::ripples;
+	sky_world.trail_colour = glm::vec3(1.4f, 1.5f, 1.6f);
+	sky_world.tracer_gather_radius = 34.0f;
+	sky_world.door_spawn_distance = 50.0f;
+	return sky_world;
+}
+
 std::vector<WorldDefinition> build_world_sequence()
 {
 	return {
@@ -513,5 +582,6 @@ std::vector<WorldDefinition> build_world_sequence()
 		make_snow_forest_world(),
 		make_flower_field_world(),
 		make_flooded_tunnel_world(),
+		make_sky_mirror_world(),
 	};
 }
