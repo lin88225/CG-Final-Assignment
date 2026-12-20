@@ -62,6 +62,8 @@ struct ApplicationState {
 	float player_yaw = 0.0f;
 	float walk_blend = 0.0f;
 	float walk_animation_time = 0.0f;
+	// Flat surface of standing water in local coordinates, ground at arrival point plus world's water depth
+	float standing_water_level = 0.0f;
 	uint32_t particle_material_index = 0;
 	float idle_animation_time = 0.0f;
 	// Idle fidgets: she stretches, scratches her head or cocks a hip after standing still a while
@@ -189,6 +191,7 @@ void enter_world(int world_index)
 		application.entry_door.hide();
 		application.exit_door.spawn(world.fixed_door_position, 0.0f, false);
 	}
+	application.standing_water_level = application.world_streamer.ground_height_at(0.0f, 0.0f) + world.standing_water_depth;
 	bool limit_camera = !world.is_infinite || world.is_corridor;
 	if (!world.is_infinite) {
 		application.follow_camera.set_eye_limits(glm::vec3(-1.75f, 0.3f, -1.75f), glm::vec3(1.75f, 2.3f, 1.3f), true);
@@ -310,6 +313,7 @@ void update_player(float delta_seconds)
 	if (step_length > 0.0f) {
 		// Marks sit on surface, so wading steps leave rings on water instead of under it
 		glm::vec3 mark_position = proposed_position;
+		if (current_world().standing_water_depth > 0.0f) mark_position.y = application.standing_water_level;
 		application.trace_trail.record_step(mark_position, application.player_yaw, step_length, is_running ? 1.4f : 1.0f);
 	}
 
@@ -513,7 +517,7 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 	frame_settings.water_horizon_enabled = world.ground_is_open_water;
 	frame_settings.water_albedo = world.ground_tint;
 	frame_settings.water_reflectivity = world.ground_mirror_reflectivity;
-	if (world.ground_is_open_water) {
+	if (world.ground_is_open_water || world.standing_water_depth > 0.0f) {
 		frame_settings.water_wake_sources = application.trace_trail.recent_wake_sources(24, 3.5f);
 		frame_settings.water_world_offset = water_world_offset();
 	}
@@ -522,6 +526,11 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 	frame_settings.trail_colour = application.trace_trail.colour();
 	frame_settings.ground_material_index = static_cast<uint32_t>(application.prop_catalogue.size());
 	frame_settings.particle_material_index = application.particle_material_index;
+	frame_settings.standing_water_enabled = world.standing_water_depth > 0.0f;
+	frame_settings.standing_water_level = application.standing_water_level;
+	frame_settings.standing_water_absorption = world.standing_water_absorption;
+	frame_settings.standing_water_scatter_colour = world.standing_water_scatter_colour;
+	frame_settings.fog_colour_for_water = world.fog_colour;
 	frame_settings.point_light_position = world.point_light_position;
 	frame_settings.point_light_colour = world.point_light_colour;
 	frame_settings.point_light_range = world.point_light_range;
@@ -737,10 +746,11 @@ int main(int argument_count, char **argument_values)
 		frame_inputs.camera_position = application.follow_camera.eye_position;
 		frame_inputs.shadow_focus = application.player_position;
 		frame_inputs.time_seconds = application.elapsed_seconds;
-		if (current_world().ground_is_open_water) {
+		if (current_world().ground_is_open_water || current_world().standing_water_depth > 0.0f) {
 			frame_inputs.water_wake_sources = application.trace_trail.recent_wake_sources(24, 3.5f);
 			frame_inputs.water_world_offset = water_world_offset();
 		}
+		frame_inputs.standing_water_level = application.standing_water_level;
 		frame_inputs.traced_texture = application.tracing_enabled && application.traced_texture_width > 0 ? application.traced_texture : 0;
 		// Weight rises as samples pile up, so noisy first samples barely show while moving
 		// Eased over about half a second so image does not pump when walking starts or stops

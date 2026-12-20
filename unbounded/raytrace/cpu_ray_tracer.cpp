@@ -336,6 +336,32 @@ glm::vec3 CpuRayTracer::trace_path(TracerRay ray, const TracerSceneSnapshot &sce
 		found_hit = find_closest_hit(ray, 400.0f, closest_hit);
 	}
 
+	// Standing water: a ray coming down through surface splits into reflection and a tinted ray through water,
+	// same Fresnel, absorption and ripples as water_surface.frag
+	float water_height = frame_settings.standing_water_level;
+	if (frame_settings.standing_water_enabled && ray.origin.y > water_height && ray.direction.y < 0.0f) {
+		float surface_distance = (water_height - ray.origin.y) / ray.direction.y;
+		if (!found_hit || surface_distance < closest_hit.distance) {
+			glm::vec3 surface_point = ray.origin + ray.direction * surface_distance;
+			float view_distance = glm::length(surface_point - frame_settings.camera_position);
+			glm::vec3 rippled_normal = water_ripple_normal(glm::vec2(surface_point.x, surface_point.z), view_distance, frame_settings);
+			float facing = std::clamp(glm::dot(-ray.direction, rippled_normal), 0.0f, 1.0f);
+			float fresnel = 0.12f + 0.88f * std::pow(1.0f - facing, 5.0f);
+			// Exact path to whatever sits under surface, so uneven floors and legs tint by their true depth
+			float path_length = found_hit ? std::min(closest_hit.distance - surface_distance, 30.0f) : 30.0f;
+			glm::vec3 transmittance = glm::exp(-frame_settings.standing_water_absorption * path_length);
+			glm::vec3 under_colour = trace_path(make_ray(surface_point + ray.direction * 1e-3f, ray.direction), scene_snapshot, random_state, bounce_depth, primary_surface);
+			glm::vec3 refracted_colour = under_colour * transmittance + frame_settings.standing_water_scatter_colour * (1.0f - transmittance);
+			glm::vec3 reflected_colour = frame_settings.fog_colour_for_water;
+			if (bounce_depth < 2) {
+				glm::vec3 reflected_direction = glm::reflect(ray.direction, rippled_normal);
+				reflected_direction.y = std::fabs(reflected_direction.y);
+				reflected_colour = trace_path(make_ray(surface_point + glm::vec3(0.0f, 1e-3f, 0.0f), reflected_direction), scene_snapshot, random_state, bounce_depth + 1, nullptr);
+			}
+			// Ripple marks sit on water surface, so they tint surface itself
+			return glm::mix(refracted_colour, reflected_colour, fresnel) * trail_tint_at(surface_point, frame_settings);
+		}
+	}
 	if (!found_hit) {
 		return sky_radiance(ray.direction, frame_settings);
 	}

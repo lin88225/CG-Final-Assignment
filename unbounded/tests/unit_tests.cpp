@@ -391,6 +391,8 @@ void test_world_sequence()
 		}
 	}
 	check(seen_seeds.size() == world_sequence.size(), "every world has its own seed");
+	check(std::fabs(world_sequence[4].standing_water_depth - 0.3f) < 1e-4f, "pool rooms water comes up to shins");
+	check(world_sequence.back().standing_water_depth == 0.0f, "sky mirror is walked on top of");
 	bool pool_has_room_variants = false;
 	for (const ScatterRule &scatter_rule : world_sequence[4].scatter_rules) {
 		pool_has_room_variants = pool_has_room_variants || (scatter_rule.prop_name == "pool_dressing" && scatter_rule.variant_count == 3);

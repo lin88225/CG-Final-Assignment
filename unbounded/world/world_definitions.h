@@ -109,8 +109,14 @@ struct WorldDefinition {
 	glm::vec3 cloud_shadow_colour = glm::vec3(0.7f);
 	// Ground is open water: mirrors sky in raster too, and sky below horizon becomes water
 	bool ground_is_open_water = false;
+	// Clear water standing on floor, height of its surface above ground, 0.3 m is shin deep on 1.4 m character
+	float standing_water_depth = 0.0f;
 	// Props of every kind stay this far from arrival point, leaves room for a building there
 	float arrival_clearing_radius = 0.0f;
+	// Light lost per metre of water in red, green and blue, red goes first so deep water turns teal
+	glm::vec3 standing_water_absorption = glm::vec3(1.8f, 0.5f, 0.6f);
+	// Colour light picks up inside water, seen where path through it is long
+	glm::vec3 standing_water_scatter_colour = glm::vec3(0.2f, 0.55f, 0.5f);
 	// Props dither out between these distances, zero switches off, for worlds with no fog to hide ring edge
 	float prop_fade_start = 0.0f;
 	float prop_fade_end = 0.0f;

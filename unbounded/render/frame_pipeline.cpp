@@ -232,6 +232,17 @@ void FramePipeline::create_targets()
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	depth_copy_framebuffer = create_framebuffer({}, depth_copy_texture);
 
+	// Water sheet: two triangles in unit square, vertex shader scales and centres them on camera
+	const float sheet_corners[12] = { -1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1 };
+	glGenVertexArrays(1, &water_sheet_vertex_array);
+	glBindVertexArray(water_sheet_vertex_array);
+	glGenBuffers(1, &water_sheet_vertex_buffer);
+	glBindBuffer(GL_ARRAY_BUFFER, water_sheet_vertex_buffer);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(sheet_corners), sheet_corners, GL_STATIC_DRAW);
+	glEnableVertexAttribArray(0);
+	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+	glBindVertexArray(0);
+
 	for (int bloom_index = 0; bloom_index < 2; ++bloom_index) {
 		bloom_textures[bloom_index] = create_colour_texture(internal_width / 2, internal_height / 2, GL_RGBA16F, GL_RGBA, GL_LINEAR);
 		bloom_framebuffers[bloom_index] = create_framebuffer({ bloom_textures[bloom_index] }, 0);
@@ -278,6 +289,7 @@ void FramePipeline::load_programs()
 	composite_program = load_program("fullscreen.vert", "composite.frag");
 	traced_blend_program = load_program("fullscreen.vert", "traced_blend.frag");
 	character_pixelate_program = load_program("fullscreen.vert", "character_pixelate.frag");
+	water_surface_program = load_program("water_surface.vert", "water_surface.frag");
 	trail_program = load_program("trail.vert", "trail.frag");
 	particle_program = load_program("particles.vert", "particles.frag");
 	bloom_bright_program = load_program("fullscreen.vert", "bloom_bright.frag");
@@ -532,6 +544,44 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	set_uniform(composite_program, "ambient_occlusion_enabled", frame_inputs.toggles.ambient_occlusion_enabled ? 1.0f : 0.0f);
 	set_uniform(composite_program, "ambient_occlusion_strength", 1.6f);
 	draw_fullscreen();
+
+	// Pass 4b: clear standing water over flooded floors, reads colour copy made here and depth copy made after scene pass
+	if (world.standing_water_depth > 0.0f) {
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, combined_framebuffer);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, pixelated_framebuffer);
+		glBlitFramebuffer(0, 0, internal_width, internal_height, 0, 0, internal_width, internal_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		glBindFramebuffer(GL_FRAMEBUFFER, combined_framebuffer);
+		glUseProgram(water_surface_program);
+		set_sky_uniforms(water_surface_program, world, frame_inputs.time_seconds);
+		bind_texture_unit(water_surface_program, "scene_colour_texture", 0, pixelated_texture);
+		bind_texture_unit(water_surface_program, "scene_depth_texture", 1, depth_copy_texture);
+		set_uniform(water_surface_program, "view_projection", frame_inputs.projection_matrix * frame_inputs.view_matrix);
+		set_uniform(water_surface_program, "view_matrix", frame_inputs.view_matrix);
+		set_uniform(water_surface_program, "projection_matrix", frame_inputs.projection_matrix);
+		set_uniform(water_surface_program, "camera_position", frame_inputs.camera_position);
+		set_uniform(water_surface_program, "sheet_centre", frame_inputs.camera_position);
+		set_uniform(water_surface_program, "sheet_half_size", 150.0f);
+		set_uniform(water_surface_program, "water_height", frame_inputs.standing_water_level);
+		set_uniform(water_surface_program, "water_absorption", world.standing_water_absorption);
+		set_uniform(water_surface_program, "water_scatter_colour", world.standing_water_scatter_colour);
+		set_uniform(water_surface_program, "fog_colour", world.fog_colour);
+		set_uniform(water_surface_program, "fog_density", world.fog_density);
+		set_uniform(water_surface_program, "time_seconds", frame_inputs.time_seconds);
+		set_uniform(water_surface_program, "water_world_offset", frame_inputs.water_world_offset);
+		int wake_count = static_cast<int>(std::min<size_t>(frame_inputs.water_wake_sources.size(), 24));
+		set_uniform(water_surface_program, "water_wake_count", wake_count);
+		if (wake_count > 0) {
+			glUniform4fv(uniform_location(water_surface_program, "water_wake_sources"), wake_count, glm::value_ptr(frame_inputs.water_wake_sources[0]));
+		}
+		glEnable(GL_DEPTH_TEST);
+		glDepthFunc(GL_LESS);
+		glDepthMask(GL_FALSE);
+		glBindVertexArray(water_sheet_vertex_array);
+		glDrawArrays(GL_TRIANGLES, 0, 6);
+		glBindVertexArray(0);
+		glDepthMask(GL_TRUE);
+		glDisable(GL_DEPTH_TEST);
+	}
 
 	// Pass 5: ray traced frame blended over raster frame
 	if (frame_inputs.traced_texture && frame_inputs.traced_blend_weight > 0.0f) {

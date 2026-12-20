@@ -497,7 +497,11 @@ WorldDefinition make_flooded_tunnel_world()
 	tunnel_world.ground_texture = "pool_tiles";
 	tunnel_world.ground_tint = glm::vec3(1.0f);
 	tunnel_world.ground_uv_per_metre = 0.25f;
+	// Floor is tiled pool bottom, clear water sheet above it reflects and tints, legs show through
 	tunnel_world.ground_mirror_reflectivity = 0.0f;
+	tunnel_world.standing_water_depth = 0.3f;
+	tunnel_world.standing_water_absorption = glm::vec3(3.2f, 1.0f, 1.25f);
+	tunnel_world.standing_water_scatter_colour = glm::vec3(0.05f, 0.3f, 0.27f);
 
 	for (const char *segment_part : { "tunnel_walls", "tunnel_ceiling", "tunnel_light_strip", "pool_ladder" }) {
 		ScatterRule segment_rule;
