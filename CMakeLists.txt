@@ -42,6 +42,7 @@ add_executable(tracing_unbounded
 	unbounded/world/dialogue_lines.cpp
 	unbounded/world/procedural_meshes.cpp
 	unbounded/world/world_definitions.cpp
+	unbounded/world/static_mesh_loader.cpp
 	unbounded/world/world_streamer.cpp
 	unbounded/world/door_portal.cpp
 	unbounded/world/trace_trail.cpp
@@ -87,6 +88,7 @@ add_executable(unbounded_tests
 	unbounded/world/dialogue_lines.cpp
 	unbounded/world/procedural_meshes.cpp
 	unbounded/world/world_definitions.cpp
+	unbounded/world/static_mesh_loader.cpp
 	unbounded/world/door_portal.cpp
 	unbounded/world/trace_trail.cpp
 	unbounded/raytrace/bounding_volume_hierarchy.cpp

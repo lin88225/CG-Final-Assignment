@@ -11,6 +11,7 @@
 #include <world/trace_trail.h>
 #include <world/world_definitions.h>
 #include <world/procedural_meshes.h>
+#include <world/static_mesh_loader.h>
 #include <world/dialogue_lines.h>
 #include <audio/footstep_sounds.h>
 #include <character/idle_fidget.h>
@@ -30,6 +31,7 @@
 #include <vector>
 
 namespace {
+
 int failed_check_count = 0;
 int passed_check_count = 0;
 std::string current_test_name;
@@ -277,6 +279,22 @@ void test_glass_refraction()
 	check(std::isfinite(centre_pixel.r) && centre_pixel.r < 2.0f, "light through glass ball stays finite and no brighter than sky");
 	// Glass tint is blue green, so red drops more than blue through ball
 	check(centre_pixel.b > centre_pixel.r, "glass tints light it lets through");
+}
+
+void test_static_mesh_loader()
+{
+	// One triangle, lifted 2 m by its node, coloured by its material
+	const std::string triangle_gltf = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0,\"translation\":[0,2,0]}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1,\"material\":0}]}],\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.2,0.4,0.6,1]}}],\"buffers\":[{\"byteLength\":44,\"uri\":\"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIAAAA=\"}],\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":6}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,0]},{\"bufferView\":1,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"}]}";
+	MeshData loaded_mesh;
+	bool loaded = load_static_mesh_from_text(triangle_gltf, loaded_mesh);
+	check(loaded, "small glTF loads");
+	check(loaded_mesh.vertices.size() == 3 && loaded_mesh.indices.size() == 3, "triangle keeps three vertices and three indices");
+	if (loaded_mesh.vertices.size() == 3) {
+		check(std::fabs(loaded_mesh.vertices[2].position.y - 3.0f) < 1e-5f, "node translation baked into positions");
+		check(std::fabs(loaded_mesh.vertices[0].colour.b - 0.6f) < 1e-5f, "material base colour becomes vertex colour");
+	}
+	MeshData missing_mesh;
+	check(!load_static_mesh("no_such_folder/missing.glb", missing_mesh), "missing file reports failure instead of crashing");
 }
 
 void test_door_crossing()
@@ -591,6 +609,7 @@ void test_footstep_sounds()
 	check(world_sequence[0].footstep_surface == FootstepSurface::wooden_floor && world_sequence[4].footstep_surface == FootstepSurface::shin_deep_water,
 		"house sounds like wood and pool rooms sound like wading");
 }
+
 }
 
 int main()
@@ -599,6 +618,7 @@ int main()
 	run_test("BVH matches brute force", test_bvh_matches_brute_force);
 	run_test("CPU ray tracer runs on threads", test_cpu_ray_tracer_runs_threaded);
 	run_test("glass refraction", test_glass_refraction);
+	run_test("static mesh loader", test_static_mesh_loader);
 	run_test("door crossing", test_door_crossing);
 	run_test("trace trail and water wakes", test_trace_trail);
 	run_test("third person camera", test_camera_follows_player);

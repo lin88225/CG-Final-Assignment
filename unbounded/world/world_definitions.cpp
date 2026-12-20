@@ -1,5 +1,6 @@
 #include "world_definitions.h"
 #include "procedural_meshes.h"
+#include "static_mesh_loader.h"
 
 #include <core/resource_paths.h>
 
@@ -9,6 +10,15 @@
 
 void PropCatalogue::add_prop(const std::string &prop_name, MeshData mesh_data, PropMaterial material)
 {
+	// A Blender model at model/props/<prop name>.glb replaces generated mesh, same material and collision
+	std::string override_path = "model/props/" + prop_name + ".glb";
+	if (resource_exists(override_path)) {
+		MeshData loaded_mesh;
+		if (load_static_mesh(resolve_resource_path(override_path), loaded_mesh)) {
+			std::cout << "Prop " << prop_name << " loaded from " << override_path << std::endl;
+			mesh_data = std::move(loaded_mesh);
+		}
+	}
 	CatalogueProp new_prop;
 	new_prop.prop_name = prop_name;
 	new_prop.material = material;
@@ -216,6 +226,7 @@ void PropCatalogue::build_all_props()
 }
 
 namespace {
+
 WorldDefinition make_house_world()
 {
 	WorldDefinition house_world;
@@ -327,6 +338,7 @@ WorldDefinition make_desert_world()
 	bush_rule.tint_low = glm::vec3(0.8f, 0.85f, 0.75f);
 	desert_world.scatter_rules.push_back(bush_rule);
 
+
 	ScatterRule saguaro_rule;
 	saguaro_rule.prop_name = "saguaro_cactus";
 	saguaro_rule.variant_count = 4;
@@ -420,6 +432,7 @@ WorldDefinition make_snow_forest_world()
 	grave_rule.maximum_scale = 1.2f;
 	grave_rule.sink_depth = 0.1f;
 	snow_world.scatter_rules.push_back(grave_rule);
+
 
 	ScatterRule grass_rule;
 	grass_rule.prop_name = "frost_grass";
@@ -541,6 +554,7 @@ WorldDefinition make_flooded_tunnel_world()
 	tunnel_world.door_spawn_distance = 70.0f;
 	return tunnel_world;
 }
+
 }
 
 WorldDefinition make_stairwell_world()
