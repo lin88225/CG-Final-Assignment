@@ -7,6 +7,7 @@
 
 // Low poly building blocks, every face gets its own vertices so shading stays flat
 namespace mesh_builder {
+
 	// Axis aligned box, uv comes from world position times uv_per_metre so textures tile evenly
 	void add_box(MeshData &target_mesh, glm::vec3 centre, glm::vec3 half_extents, glm::vec3 face_colour, float uv_per_metre);
 
@@ -58,6 +59,10 @@ namespace prop_meshes {
 	MeshData build_pool_room_glow(int variant_index);
 	// White plaster building player steps out of in sky world, big opening faces minus z
 	MeshData build_white_arrival_building();
+	// Faceted glass ball, twenty sided shape split once so facets catch light like PS1 glass
+	MeshData build_glass_orb();
+	// Small glass vase for bedroom desk
+	MeshData build_glass_vase();
 	// Sixteen metres of endless stairwell falling toward minus z, rise_per_metre down per metre
 	MeshData build_stairwell_segment(float rise_per_metre, float tread_depth);
 	// Sloped ceiling of stairwell, kept apart so it can let key light through
@@ -80,6 +85,7 @@ namespace prop_meshes {
 	MeshData build_empty_door_frame();
 	MeshData build_stepping_slab();
 	MeshData build_outside_ground();
+
 }
 
 #endif

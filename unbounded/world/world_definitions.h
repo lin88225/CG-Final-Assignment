@@ -17,6 +17,8 @@ struct PropMaterial {
 	bool casts_shadow = true;
 	// Solid core radius at base before instance scale, zero means player walks through
 	float collision_radius = 0.0f;
+	// Above zero makes prop clear glass with this refractive index, drawn in glass pass and refracted by tracer
+	float glass_refractive_index = 0.0f;
 };
 
 struct CatalogueProp {

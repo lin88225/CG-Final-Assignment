@@ -290,6 +290,7 @@ void FramePipeline::load_programs()
 	traced_blend_program = load_program("fullscreen.vert", "traced_blend.frag");
 	character_pixelate_program = load_program("fullscreen.vert", "character_pixelate.frag");
 	water_surface_program = load_program("water_surface.vert", "water_surface.frag");
+	glass_program = load_program("glass.vert", "glass.frag");
 	trail_program = load_program("trail.vert", "trail.frag");
 	particle_program = load_program("particles.vert", "particles.frag");
 	bloom_bright_program = load_program("fullscreen.vert", "bloom_bright.frag");
@@ -334,6 +335,8 @@ void FramePipeline::draw_world_geometry(const FrameInputs &frame_inputs, const S
 	for (int prop_index : frame_inputs.streamer->props_in_use()) {
 		CatalogueProp &catalogue_prop = frame_inputs.catalogue->at(prop_index);
 		if (is_shadow_pass && !catalogue_prop.material.casts_shadow) continue;
+		// Glass has its own pass after composite
+		if (catalogue_prop.material.glass_refractive_index > 0.0f) continue;
 		bind_material(catalogue_prop.material);
 		catalogue_prop.gpu_mesh.draw_instances();
 	}
@@ -583,6 +586,37 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		glDisable(GL_DEPTH_TEST);
 	}
 
+	// Pass 4c: glass props, reading a fresh copy of frame so they show water and everything else behind them
+	bool any_glass_in_view = false;
+	for (int prop_index : frame_inputs.streamer->props_in_use()) {
+		any_glass_in_view = any_glass_in_view || frame_inputs.catalogue->at(prop_index).material.glass_refractive_index > 0.0f;
+	}
+	if (any_glass_in_view) {
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, combined_framebuffer);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, pixelated_framebuffer);
+		glBlitFramebuffer(0, 0, internal_width, internal_height, 0, 0, internal_width, internal_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		glBindFramebuffer(GL_FRAMEBUFFER, combined_framebuffer);
+		glUseProgram(glass_program);
+		set_sky_uniforms(glass_program, world, frame_inputs.time_seconds);
+		bind_texture_unit(glass_program, "scene_colour_texture", 0, pixelated_texture);
+		set_uniform(glass_program, "view_projection", view_projection);
+		set_uniform(glass_program, "view_matrix", frame_inputs.view_matrix);
+		set_uniform(glass_program, "camera_position", frame_inputs.camera_position);
+		set_uniform(glass_program, "key_light_direction", world.key_light_direction);
+		set_uniform(glass_program, "key_light_colour", world.key_light_colour);
+		set_uniform(glass_program, "fog_colour", world.fog_colour);
+		set_uniform(glass_program, "fog_density", world.fog_density);
+		// Depth writes on, so nearest facet wins whatever order facets are drawn in
+		glEnable(GL_DEPTH_TEST);
+		glDepthFunc(GL_LESS);
+		for (int prop_index : frame_inputs.streamer->props_in_use()) {
+			CatalogueProp &catalogue_prop = frame_inputs.catalogue->at(prop_index);
+			if (catalogue_prop.material.glass_refractive_index <= 0.0f) continue;
+			set_uniform(glass_program, "refractive_index", catalogue_prop.material.glass_refractive_index);
+			catalogue_prop.gpu_mesh.draw_instances();
+		}
+		glDisable(GL_DEPTH_TEST);
+	}
 	// Pass 5: ray traced frame blended over raster frame
 	if (frame_inputs.traced_texture && frame_inputs.traced_blend_weight > 0.0f) {
 		glEnable(GL_BLEND);

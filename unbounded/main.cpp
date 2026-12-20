@@ -153,6 +153,7 @@ void rebuild_tracer_materials()
 		prop_material.emissive_strength = catalogue_prop.material.emissive_strength;
 		prop_material.mirror_reflectivity = catalogue_prop.material.mirror_reflectivity;
 		prop_material.casts_shadow = catalogue_prop.material.casts_shadow;
+		prop_material.glass_refractive_index = catalogue_prop.material.glass_refractive_index;
 		application.tracer_materials.push_back(prop_material);
 	}
 	// Ground material follows props

@@ -146,6 +146,13 @@ void PropCatalogue::build_all_props()
 		add_prop("pool_dressing_" + std::to_string(variant_index), prop_meshes::build_pool_room_dressing(variant_index), tile_material);
 		add_prop("pool_glow_" + std::to_string(variant_index), prop_meshes::build_pool_room_glow(variant_index), window_glow_material);
 	}
+	PropMaterial glass_material;
+	glass_material.glass_refractive_index = 1.5f;
+	glass_material.casts_shadow = false;
+	glass_material.collision_radius = 0.45f;
+	add_prop("glass_orb", prop_meshes::build_glass_orb(), glass_material);
+	glass_material.collision_radius = 0.0f;
+	add_prop("glass_vase", prop_meshes::build_glass_vase(), glass_material);
 	// Endless stairwell: concrete flights, ceiling that lets light through, warm wall lamps
 	const float stair_rise_per_metre = 0.5f;
 	PropMaterial stair_material;
@@ -246,6 +253,8 @@ WorldDefinition make_house_world()
 		tree_variant++;
 	}
 	house_world.fixed_placements.push_back({ "outside_ground", glm::mat4(1.0f), glm::vec3(1.0f) });
+	// Glass vase on desk beside PC, lamp light bends through it in traced image
+	house_world.fixed_placements.push_back({ "glass_vase", glm::translate(glm::mat4(1.0f), glm::vec3(-1.72f, 0.765f, -1.55f)), glm::vec3(1.0f) });
 	for (const char *room_part : { "house_floor", "house_walls", "house_ceiling", "house_furniture", "house_rug", "house_lamp_shade", "house_mirror", "computer_screen" }) {
 		house_world.fixed_placements.push_back({ room_part, glm::mat4(1.0f), glm::vec3(1.0f) });
 	}
@@ -602,6 +611,9 @@ WorldDefinition make_sky_mirror_world()
 	sky_world.ground_is_open_water = true;
 	// Player steps out of a white building, entry door stands inside it behind her
 	sky_world.fixed_placements.push_back({ "white_arrival_building", glm::mat4(1.0f), glm::vec3(1.0f) });
+	// One big glass ball just outside opening, first thing seen on stepping out
+	glm::mat4 orb_transform = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(2.6f, -0.55f, -6.8f)), glm::vec3(1.8f));
+	sky_world.fixed_placements.push_back({ "glass_orb", orb_transform, glm::vec3(1.0f) });
 	sky_world.arrival_clearing_radius = 12.0f;
 	// Walls as rectangles in absolute x and z, minimum then maximum corner
 	sky_world.blocking_rectangles = {
@@ -611,6 +623,8 @@ WorldDefinition make_sky_mirror_world()
 		glm::vec4(-2.6f, 7.6f, 2.6f, 8.0f),
 		glm::vec4(-2.6f, -3.0f, -1.5f, -2.6f),
 		glm::vec4(1.5f, -3.0f, 2.6f, -2.6f),
+		// Glass ball outside opening
+		glm::vec4(1.95f, -7.45f, 3.25f, -6.15f),
 	};
 
 	ScatterRule frame_rule;
@@ -619,6 +633,15 @@ WorldDefinition make_sky_mirror_world()
 	frame_rule.minimum_scale = 0.9f;
 	frame_rule.maximum_scale = 1.3f;
 	sky_world.scatter_rules.push_back(frame_rule);
+
+	// Glass balls resting half in water, they bend sky and sea seen through them
+	ScatterRule orb_rule;
+	orb_rule.prop_name = "glass_orb";
+	orb_rule.count_per_chunk = 0.35f;
+	orb_rule.minimum_scale = 0.8f;
+	orb_rule.maximum_scale = 2.2f;
+	orb_rule.sink_depth = 0.35f;
+	sky_world.scatter_rules.push_back(orb_rule);
 
 	ScatterRule slab_rule;
 	slab_rule.prop_name = "stepping_slab";

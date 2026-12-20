@@ -10,6 +10,7 @@
 #include <vector>
 
 namespace {
+
 const float full_turn_radians = 6.28318530718f;
 
 // Appends one flat triangle, uv from planar projection chosen by dominant normal axis
@@ -51,9 +52,11 @@ void add_double_sided_triangle(MeshData &target_mesh, glm::vec3 corner_a, glm::v
 {
 	add_flat_triangle(target_mesh, corner_a, corner_b, corner_c, face_colour, 2.0f);
 }
+
 }
 
 namespace mesh_builder {
+
 void add_transformed_box(MeshData &target_mesh, const glm::mat4 &box_transform, glm::vec3 face_colour, float uv_per_metre)
 {
 	glm::vec3 cube_corners[8];
@@ -160,9 +163,11 @@ void add_oriented_prism(MeshData &target_mesh, glm::vec3 start_point, glm::vec3 
 		add_flat_triangle(target_mesh, start_point, start_b, start_a, face_colour, uv_per_metre);
 	}
 }
+
 }
 
 namespace prop_meshes {
+
 using namespace mesh_builder;
 
 MeshData build_mesa_pillar(uint32_t shape_seed)
@@ -683,9 +688,11 @@ MeshData build_pool_ladder()
 	}
 	return ladder_mesh;
 }
+
 }
 
 namespace {
+
 using namespace mesh_builder;
 
 // Half ring extruded along depth axis, for tiled arches. Angle runs from right side over top to left side
@@ -738,9 +745,11 @@ void add_arched_alcove(MeshData &target_mesh, glm::vec3 bottom_centre, glm::vec3
 		add_box(target_mesh, jamb_centre, jamb_half_extents, frame_colour, 0.5f);
 	}
 }
+
 }
 
 namespace prop_meshes {
+
 // Room runs z = 0 to 16, corridor x = -4 to 4, ledge on left is x = -4 to -2.6 and 0.4 high,
 // right wall has doorway at z = 6 to 8.4, ceiling at 4.5
 MeshData build_pool_room_dressing(int variant_index)
@@ -800,6 +809,61 @@ MeshData build_pool_room_glow(int variant_index)
 		}
 	}
 	return glow_mesh;
+}
+
+// Glass needs every face normal pointing out, tracer tells entering from leaving by it
+void orient_faces_away_from(MeshData &target_mesh, glm::vec3 inside_point)
+{
+	for (size_t index_offset = 0; index_offset + 2 < target_mesh.indices.size(); index_offset += 3) {
+		MeshVertex &vertex_a = target_mesh.vertices[target_mesh.indices[index_offset]];
+		MeshVertex &vertex_b = target_mesh.vertices[target_mesh.indices[index_offset + 1]];
+		MeshVertex &vertex_c = target_mesh.vertices[target_mesh.indices[index_offset + 2]];
+		glm::vec3 face_normal = glm::cross(vertex_b.position - vertex_a.position, vertex_c.position - vertex_a.position);
+		glm::vec3 face_centre = (vertex_a.position + vertex_b.position + vertex_c.position) / 3.0f;
+		if (glm::dot(face_normal, face_centre - inside_point) < 0.0f) {
+			std::swap(target_mesh.indices[index_offset + 1], target_mesh.indices[index_offset + 2]);
+			glm::vec3 outward_normal = -glm::normalize(face_normal);
+			vertex_a.normal = vertex_b.normal = vertex_c.normal = outward_normal;
+		}
+	}
+}
+
+MeshData build_glass_orb()
+{
+	MeshData orb_mesh;
+	const float golden_ratio = 1.618034f;
+	std::vector<glm::vec3> corners = {
+		{ -1, golden_ratio, 0 }, { 1, golden_ratio, 0 }, { -1, -golden_ratio, 0 }, { 1, -golden_ratio, 0 },
+		{ 0, -1, golden_ratio }, { 0, 1, golden_ratio }, { 0, -1, -golden_ratio }, { 0, 1, -golden_ratio },
+		{ golden_ratio, 0, -1 }, { golden_ratio, 0, 1 }, { -golden_ratio, 0, -1 }, { -golden_ratio, 0, 1 } };
+	const int faces[20][3] = { { 0, 11, 5 }, { 0, 5, 1 }, { 0, 1, 7 }, { 0, 7, 10 }, { 0, 10, 11 }, { 1, 5, 9 }, { 5, 11, 4 }, { 11, 10, 2 }, { 10, 7, 6 }, { 7, 1, 8 },
+		{ 3, 9, 4 }, { 3, 4, 2 }, { 3, 2, 6 }, { 3, 6, 8 }, { 3, 8, 9 }, { 4, 9, 5 }, { 2, 4, 11 }, { 6, 2, 10 }, { 8, 6, 7 }, { 9, 8, 1 } };
+	glm::vec3 glass_tint(0.86f, 0.95f, 1.0f);
+	// Each face splits into four, new corners pushed out onto sphere of radius 0.5 sitting on y = 0
+	glm::vec3 centre(0.0f, 0.5f, 0.0f);
+	auto on_sphere = [&](glm::vec3 direction) { return centre + glm::normalize(direction) * 0.5f; };
+	for (const auto &face : faces) {
+		glm::vec3 corner_a = corners[face[0]], corner_b = corners[face[1]], corner_c = corners[face[2]];
+		glm::vec3 middle_ab = corner_a + corner_b, middle_bc = corner_b + corner_c, middle_ca = corner_c + corner_a;
+		add_flat_triangle(orb_mesh, on_sphere(corner_a), on_sphere(middle_ab), on_sphere(middle_ca), glass_tint, 1.0f);
+		add_flat_triangle(orb_mesh, on_sphere(middle_ab), on_sphere(corner_b), on_sphere(middle_bc), glass_tint, 1.0f);
+		add_flat_triangle(orb_mesh, on_sphere(middle_ca), on_sphere(middle_bc), on_sphere(corner_c), glass_tint, 1.0f);
+		add_flat_triangle(orb_mesh, on_sphere(middle_ab), on_sphere(middle_bc), on_sphere(middle_ca), glass_tint, 1.0f);
+	}
+	orient_faces_away_from(orb_mesh, centre);
+	return orb_mesh;
+}
+
+MeshData build_glass_vase()
+{
+	MeshData vase_mesh;
+	glm::vec3 bottle_green(0.72f, 0.92f, 0.82f);
+	// Bulging body then a narrow neck, eight sided like old pressed glass
+	add_prism(vase_mesh, glm::vec3(0.0f), 8, 0.045f, 0.06f, 0.09f, bottle_green, 1.0f);
+	add_prism(vase_mesh, glm::vec3(0.0f, 0.09f, 0.0f), 8, 0.06f, 0.025f, 0.07f, bottle_green, 1.0f);
+	add_prism(vase_mesh, glm::vec3(0.0f, 0.16f, 0.0f), 8, 0.025f, 0.03f, 0.05f, bottle_green, 1.0f);
+	orient_faces_away_from(vase_mesh, glm::vec3(0.0f, 0.1f, 0.0f));
+	return vase_mesh;
 }
 
 // Stairwell runs z = 0 to 16 inside one chunk, walls at x = -2 and 2. Height rises with z, so walking toward minus z goes down
@@ -1308,4 +1372,6 @@ MeshData build_outside_ground()
 	add_flat_quad_corners(ground_mesh, glm::vec3(-30.0f, -0.05f, 30.0f), glm::vec3(-30.0f, -0.05f, -30.0f), glm::vec3(-60.0f, 4.0f, -30.0f), glm::vec3(-60.0f, 4.0f, 30.0f), glm::vec3(0.12f, 0.07f, 0.08f), 0.5f);
 	return ground_mesh;
 }
+
 }
+

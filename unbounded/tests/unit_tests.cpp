@@ -222,6 +222,59 @@ void test_cpu_ray_tracer_runs_threaded()
 	check(true, "tracer starts and stops five times with frames in flight");
 }
 
+void test_glass_refraction()
+{
+	// Glass ball in front of an empty sky: light passing through must stay finite and no brighter than sky
+	MeshData orb_mesh = prop_meshes::build_glass_orb();
+	auto static_triangles = std::make_shared<std::vector<TracerTriangle>>();
+	bool faces_point_out = true;
+	for (size_t index_offset = 0; index_offset + 2 < orb_mesh.indices.size(); index_offset += 3) {
+		const MeshVertex &vertex_a = orb_mesh.vertices[orb_mesh.indices[index_offset]];
+		const MeshVertex &vertex_b = orb_mesh.vertices[orb_mesh.indices[index_offset + 1]];
+		const MeshVertex &vertex_c = orb_mesh.vertices[orb_mesh.indices[index_offset + 2]];
+		TracerTriangle orb_triangle = make_tracer_triangle(vertex_a.position, vertex_b.position, vertex_c.position, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(0.0f), vertex_a.colour, 0U);
+		glm::vec3 face_centre = (vertex_a.position + vertex_b.position + vertex_c.position) / 3.0f;
+		faces_point_out = faces_point_out && glm::dot(orb_triangle.face_normal, face_centre - glm::vec3(0.0f, 0.5f, 0.0f)) > 0.0f;
+		static_triangles->push_back(orb_triangle);
+	}
+	check(faces_point_out, "every glass ball face points outward");
+	auto scene_snapshot = std::make_shared<TracerSceneSnapshot>();
+	scene_snapshot->static_triangles = static_triangles;
+	scene_snapshot->static_geometry_version = 1;
+	TracerMaterial glass_material;
+	glass_material.glass_refractive_index = 1.5f;
+	glass_material.casts_shadow = false;
+	scene_snapshot->materials.push_back(glass_material);
+	TracerFrameSettings &frame_settings = scene_snapshot->frame_settings;
+	frame_settings.camera_position = glm::vec3(0.0f, 0.5f, 3.0f);
+	glm::mat4 projection_matrix = glm::perspective(glm::radians(30.0f), 1.0f, 0.1f, 100.0f);
+	glm::mat4 view_matrix = glm::lookAt(frame_settings.camera_position, glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+	frame_settings.inverse_view_projection = glm::inverse(projection_matrix * view_matrix);
+	frame_settings.sky_zenith_colour = glm::vec3(0.1f, 0.2f, 0.6f);
+	frame_settings.sky_horizon_colour = glm::vec3(0.5f, 0.6f, 0.9f);
+	frame_settings.celestial_direction = glm::normalize(glm::vec3(0.3f, 0.7f, -0.5f));
+	frame_settings.celestial_colour = glm::vec3(5.0f);
+	frame_settings.celestial_angular_radius = 0.035f;
+	frame_settings.key_light_direction = frame_settings.celestial_direction;
+	CpuRayTracer ray_tracer;
+	ray_tracer.start(32, 32);
+	ray_tracer.submit_snapshot(scene_snapshot, true);
+	std::vector<glm::vec3> traced_pixels;
+	int samples_per_pixel = 0, image_width = 0, image_height = 0;
+	bool image_ready = false;
+	for (int wait_index = 0; wait_index < 2000 && !image_ready; ++wait_index) {
+		image_ready = ray_tracer.take_finished_image(traced_pixels, samples_per_pixel, image_width, image_height);
+		if (!image_ready) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	ray_tracer.stop();
+	check(image_ready, "glass scene traced");
+	if (!image_ready) return;
+	glm::vec3 centre_pixel = traced_pixels[16 * 32 + 16];
+	check(std::isfinite(centre_pixel.r) && centre_pixel.r < 2.0f, "light through glass ball stays finite and no brighter than sky");
+	// Glass tint is blue green, so red drops more than blue through ball
+	check(centre_pixel.b > centre_pixel.r, "glass tints light it lets through");
+}
+
 void test_door_crossing()
 {
 	DoorPortal door;
@@ -419,6 +472,7 @@ int main()
 	run_test("hash and noise are deterministic and smooth", test_hash_noise);
 	run_test("BVH matches brute force", test_bvh_matches_brute_force);
 	run_test("CPU ray tracer runs on threads", test_cpu_ray_tracer_runs_threaded);
+	run_test("glass refraction", test_glass_refraction);
 	run_test("door crossing", test_door_crossing);
 	run_test("trace trail and water wakes", test_trace_trail);
 	run_test("third person camera", test_camera_follows_player);

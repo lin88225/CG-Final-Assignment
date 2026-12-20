@@ -9,6 +9,7 @@
 #include <cmath>
 
 namespace {
+
 const float pi_value = 3.14159265f;
 const int maximum_effective_samples = 64;
 
@@ -198,6 +199,7 @@ glm::vec3 hemisphere_ambient(glm::vec3 direction, const TracerFrameSettings &fra
 {
 	return glm::mix(frame_settings.ambient_ground_colour, frame_settings.ambient_sky_colour, direction.y * 0.5f + 0.5f);
 }
+
 }
 
 void CpuRayTracer::start(int new_image_width, int new_image_height)
@@ -277,12 +279,14 @@ bool CpuRayTracer::is_occluded(const TracerRay &ray, float maximum_distance) con
 }
 
 namespace {
+
 const float trail_grid_cell_size = 2.0f;
 
 int64_t trail_grid_key(int cell_x, int cell_z)
 {
 	return (static_cast<int64_t>(cell_x) << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(cell_z));
 }
+
 }
 
 void CpuRayTracer::build_trail_mark_grid(const TracerFrameSettings &frame_settings)
@@ -385,6 +389,36 @@ glm::vec3 CpuRayTracer::trace_path(TracerRay ray, const TracerSceneSnapshot &sce
 		primary_surface->distance = closest_hit.distance + skipped_distance;
 		primary_surface->has_hit = true;
 		primary_surface->is_mirror = material.mirror_reflectivity > 0.3f || material.glass_refractive_index > 0.0f;
+	}
+
+	// Glass: Fresnel splits ray into reflection and refraction, Snell's law bends refracted ray at each face
+	if (material.glass_refractive_index > 0.0f) {
+		const int glass_depth_limit = 5;
+		if (bounce_depth >= glass_depth_limit) return sky_radiance(ray.direction, frame_settings) * albedo;
+		glm::vec3 geometric_normal = hit_triangle.face_normal;
+		bool entering_glass = glm::dot(ray.direction, geometric_normal) < 0.0f;
+		glm::vec3 facing_normal = entering_glass ? geometric_normal : -geometric_normal;
+		float index_ratio = entering_glass ? 1.0f / material.glass_refractive_index : material.glass_refractive_index;
+		float cosine_in = std::clamp(-glm::dot(ray.direction, facing_normal), 0.0f, 1.0f);
+		float base_reflectance = std::pow((material.glass_refractive_index - 1.0f) / (material.glass_refractive_index + 1.0f), 2.0f);
+		float fresnel = base_reflectance + (1.0f - base_reflectance) * std::pow(1.0f - cosine_in, 5.0f);
+		// Snell's law written out, past critical angle all light reflects inside glass
+		float sine_squared_out = index_ratio * index_ratio * (1.0f - cosine_in * cosine_in);
+		glm::vec3 refracted_direction(0.0f);
+		if (sine_squared_out >= 1.0f) {
+			fresnel = 1.0f;
+		} else {
+			refracted_direction = index_ratio * ray.direction + (index_ratio * cosine_in - std::sqrt(1.0f - sine_squared_out)) * facing_normal;
+		}
+		glm::vec3 reflected_direction = glm::reflect(ray.direction, facing_normal);
+		glm::vec3 reflected_colour = trace_path(make_ray(hit_position + facing_normal * 2e-3f, reflected_direction), scene_snapshot, random_state, bounce_depth + 1, nullptr);
+		glm::vec3 refracted_colour(0.0f);
+		if (fresnel < 1.0f) {
+			refracted_colour = trace_path(make_ray(hit_position - facing_normal * 2e-3f, glm::normalize(refracted_direction)), scene_snapshot, random_state, bounce_depth + 1, nullptr);
+			// Tint applied once on way in, so thick and thin glass both keep their colour
+			if (entering_glass) refracted_colour *= albedo;
+		}
+		return glm::mix(refracted_colour, reflected_colour, fresnel);
 	}
 
 	// Direct light, soft shadow from a jittered point on sun or moon disc
