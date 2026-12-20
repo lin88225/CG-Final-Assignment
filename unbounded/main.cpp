@@ -21,6 +21,8 @@
 #include <world/world_definitions.h>
 #include <world/world_streamer.h>
 
+#include <stb_image_write.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -41,6 +43,25 @@ const int internal_height = 360;
 const float field_of_view_degrees = 60.0f;
 
 enum class TransitionPhase { none, fading_out, fading_in };
+
+// Step of scripted capture used to make report figures without a person at keyboard
+struct CaptureStep {
+	int world_index;
+	float walk_seconds;
+	float turn_rate;
+	bool tracing_enabled;
+	int settle_frames;
+	int debug_view;
+	std::string file_name;
+	// Orbit offset so a step can look at character from front or side
+	float camera_yaw_offset = 0.0f;
+	// Zero keeps whatever distance current world set
+	float camera_distance = 0.0f;
+	// Shows speech bubble with current line fully typed
+	bool show_dialogue = false;
+	// Starts this idle fidget when step begins, settle frames then set how far into it picture is taken
+	std::string fidget_name;
+};
 
 struct ApplicationState {
 	GLFWwindow *window = nullptr;
@@ -101,6 +122,7 @@ struct ApplicationState {
 	bool tracing_enabled = true;
 	bool trace_full_resolution = false;
 	float trace_blend_strength = 1.0f;
+	bool save_screenshot_requested = false;
 	int benchmark_exit_code = 0;
 
 	// Mouse buttons held, right drag steers, both walk forward, middle walks back
@@ -131,6 +153,17 @@ struct ApplicationState {
 	float frames_per_second = 0.0f;
 	float frame_milliseconds = 0.0f;
 	float elapsed_seconds = 0.0f;
+
+	// Capture mode
+	bool capture_mode = false;
+	bool capture_character_only = false;
+	// Only steps whose file name starts with this run, empty runs all
+	std::string capture_name_prefix;
+	std::string capture_folder;
+	std::vector<CaptureStep> capture_steps;
+	size_t capture_step_index = 0;
+	float capture_step_timer = 0.0f;
+	int capture_settle_counter = 0;
 };
 
 // Render self test: draws every world with and without tracing and checks what reached screen
@@ -276,7 +309,7 @@ void update_player(float delta_seconds)
 	float forward_input = application.scripted_forward_input;
 	float turn_input = application.scripted_turn_input;
 	bool is_running = false;
-	if (!application.controls_card_open && application.transition_phase == TransitionPhase::none) {
+	if (!application.capture_mode && !application.controls_card_open && application.transition_phase == TransitionPhase::none) {
 		if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) forward_input += 1.0f;
 		if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS) forward_input -= 1.0f;
 		if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) turn_input += 1.0f;
@@ -293,7 +326,7 @@ void update_player(float delta_seconds)
 	bool player_is_still = std::fabs(forward_input) < 0.01f && application.player_yaw == application.player_yaw_last_frame;
 	application.player_yaw_last_frame = application.player_yaw;
 	if (!player_is_still && fidget_character.is_fidgeting()) fidget_character.stop_idle_fidget();
-	bool fidgets_allowed = !self_test.enabled && application.transition_phase == TransitionPhase::none;
+	bool fidgets_allowed = !application.capture_mode && !self_test.enabled && application.transition_phase == TransitionPhase::none;
 	// Counting starts only once walk has fully blended away
 	if (!player_is_still || application.walk_blend > 0.05f || fidget_character.is_fidgeting() || fidget_character.is_playing_one_shot() || !fidgets_allowed) {
 		application.seconds_standing_still = 0.0f;
@@ -587,6 +620,20 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 	application.tracer_waiting_for_snapshot = false;
 }
 
+void save_screenshot(const std::string &file_path)
+{
+	int framebuffer_width = 0, framebuffer_height = 0;
+	glfwGetFramebufferSize(application.window, &framebuffer_width, &framebuffer_height);
+	std::vector<unsigned char> pixel_bytes(static_cast<size_t>(framebuffer_width) * framebuffer_height * 3);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glReadPixels(0, 0, framebuffer_width, framebuffer_height, GL_RGB, GL_UNSIGNED_BYTE, pixel_bytes.data());
+	// OpenGL rows start at bottom, PNG rows start at top
+	stbi_flip_vertically_on_write(1);
+	stbi_write_png(file_path.c_str(), framebuffer_width, framebuffer_height, 3, pixel_bytes.data(), framebuffer_width * 3);
+	std::cout << "Saved " << file_path << std::endl;
+}
+
 void draw_overlay_text(int framebuffer_width, int framebuffer_height)
 {
 	TextOverlay &text_overlay = application.text_overlay;
@@ -604,7 +651,7 @@ void draw_overlay_text(int framebuffer_width, int framebuffer_height)
 		overlay_text << "\nWORLD " << current_world().world_name << "  WALKED " << static_cast<int>(application.trace_trail.total_distance_walked) << " M";
 		text_overlay.add_text(overlay_text.str(), glm::vec2(10.0f, 10.0f), pixel_scale);
 	}
-	if (!application.controls_card_open) {
+	if (!application.controls_card_open && !application.capture_mode) {
 		text_overlay.add_text("H: CONTROLS", glm::vec2(10.0f, framebuffer_height - 7.0f * pixel_scale - 6.0f), pixel_scale);
 	}
 	text_overlay.draw(framebuffer_width, framebuffer_height, glm::vec4(1.0f, 0.95f, 0.85f, 1.0f));
@@ -683,13 +730,184 @@ void run_self_test_step()
 	}
 	if (self_test.frames_in_world > raster_frames) application.scripted_forward_input = 0.0f;
 }
+
+// Scripted tour: walks each world, waits for tracer to settle and saves images
+void prepare_capture_steps()
+{
+	auto &steps = application.capture_steps;
+	if (application.capture_character_only) {
+		// Close views of character for checking model, rig and clips
+		CaptureStep front_view{ 1, 0.0f, 0.0f, false, 20, 0, "character_front.png" };
+		front_view.camera_yaw_offset = 3.14159f;
+		front_view.camera_distance = 1.8f;
+		steps.push_back(front_view);
+		CaptureStep side_view{ 1, 0.0f, 0.0f, false, 20, 0, "character_side.png" };
+		side_view.camera_yaw_offset = 1.5708f;
+		side_view.camera_distance = 1.8f;
+		steps.push_back(side_view);
+		CaptureStep walking_view{ 1, 2.3f, 0.0f, false, 1, 0, "character_walk.png" };
+		walking_view.camera_distance = 2.2f;
+		steps.push_back(walking_view);
+		CaptureStep door_push{ 0, 1.3f, 0.0f, false, 1, 0, "character_push_door.png" };
+		door_push.camera_yaw_offset = 1.2f;
+		door_push.camera_distance = 2.4f;
+		steps.push_back(door_push);
+		CaptureStep walking_front{ 1, 2.6f, 0.0f, false, 1, 0, "character_walk_front.png" };
+		walking_front.camera_yaw_offset = 2.6f;
+		walking_front.camera_distance = 2.2f;
+		steps.push_back(walking_front);
+		// Idle fidgets caught near middle of each, at 30 frames a second
+		CaptureStep stretch_view{ 1, 0.0f, 0.0f, false, 54, 0, "character_fidget_stretch.png" };
+		stretch_view.camera_yaw_offset = 2.7f;
+		stretch_view.camera_distance = 2.0f;
+		stretch_view.fidget_name = "stretch";
+		steps.push_back(stretch_view);
+		CaptureStep scratch_view{ 1, 0.0f, 0.0f, false, 50, 0, "character_fidget_scratch.png" };
+		scratch_view.camera_yaw_offset = 2.5f;
+		scratch_view.camera_distance = 2.0f;
+		scratch_view.fidget_name = "scratch";
+		steps.push_back(scratch_view);
+		CaptureStep sassy_view{ 1, 0.0f, 0.0f, false, 66, 0, "character_fidget_sassy.png" };
+		sassy_view.camera_yaw_offset = 3.14159f;
+		sassy_view.camera_distance = 2.0f;
+		sassy_view.fidget_name = "sassy";
+		steps.push_back(sassy_view);
+		return;
+	}
+	steps.push_back({ 0, 0.0f, 0.0f, false, 6, 0, "house_raster.png" });
+	CaptureStep house_dialogue{ 0, 0.0f, 0.0f, false, 8, 0, "house_dialogue.png" };
+	house_dialogue.show_dialogue = true;
+	steps.push_back(house_dialogue);
+	CaptureStep house_front_wall{ 0, 0.0f, 0.0f, false, 20, 0, "house_front_wall.png" };
+	house_front_wall.camera_yaw_offset = 3.14159f;
+	house_front_wall.camera_distance = 2.4f;
+	steps.push_back(house_front_wall);
+	CaptureStep house_right_wall{ 0, 0.0f, 0.0f, false, 20, 0, "house_right_wall.png" };
+	house_right_wall.camera_yaw_offset = 1.9f;
+	house_right_wall.camera_distance = 2.4f;
+	steps.push_back(house_right_wall);
+	CaptureStep house_mirror_traced{ 0, 0.0f, 0.0f, true, 40, 0, "house_mirror_traced.png" };
+	house_mirror_traced.camera_yaw_offset = 1.9f;
+	house_mirror_traced.camera_distance = 2.4f;
+	steps.push_back(house_mirror_traced);
+	CaptureStep house_left_wall{ 0, 0.0f, 0.0f, false, 20, 0, "house_left_wall.png" };
+	house_left_wall.camera_yaw_offset = -1.7f;
+	house_left_wall.camera_distance = 2.4f;
+	steps.push_back(house_left_wall);
+	steps.push_back({ 0, 0.0f, 0.0f, true, 40, 0, "house_traced.png" });
+	steps.push_back({ 0, 0.0f, 0.0f, true, 0, 3, "house_traced_only.png" });
+	steps.push_back({ 0, 1.2f, 0.0f, false, 1, 0, "house_door_opening.png" });
+	steps.push_back({ 1, 6.0f, 0.0f, false, 6, 0, "desert_raster.png" });
+	steps.push_back({ 1, 0.0f, 0.0f, true, 30, 0, "desert_traced.png" });
+	steps.push_back({ 1, 0.0f, 0.0f, false, 2, 1, "desert_ssao.png" });
+	steps.push_back({ 2, 6.0f, 0.15f, false, 6, 0, "snow_raster.png" });
+	steps.push_back({ 2, 0.0f, 0.0f, false, 2, 1, "snow_ssao.png" });
+	steps.push_back({ 3, 6.0f, 0.0f, false, 6, 0, "flowers_raster.png" });
+	steps.push_back({ 3, 0.0f, 0.0f, false, 2, 2, "flowers_bloom.png" });
+	steps.push_back({ 4, 5.0f, 0.0f, false, 6, 0, "tunnel_raster.png" });
+	steps.push_back({ 4, 0.0f, 0.0f, true, 30, 0, "tunnel_traced.png" });
+	steps.push_back({ 4, 7.0f, 0.0f, false, 6, 0, "tunnel_second_room.png" });
+	steps.push_back({ 4, 7.0f, 0.0f, false, 6, 0, "tunnel_third_room.png" });
+	steps.push_back({ 4, 7.0f, 0.0f, false, 6, 0, "tunnel_fourth_room.png" });
+	steps.push_back({ 4, 7.0f, 0.0f, false, 6, 0, "tunnel_fifth_room.png" });
+	CaptureStep tunnel_side_view{ 4, 0.0f, 0.0f, false, 8, 0, "tunnel_side_view.png" };
+	tunnel_side_view.camera_yaw_offset = 0.9f;
+	steps.push_back(tunnel_side_view);
+	steps.push_back({ 6, 0.0f, 0.0f, false, 8, 0, "sky_inside_building.png" });
+	CaptureStep sky_building_facade{ 6, 3.2f, 0.0f, false, 8, 0, "sky_building_facade.png" };
+	sky_building_facade.camera_yaw_offset = 2.8f;
+	sky_building_facade.camera_distance = 5.0f;
+	steps.push_back(sky_building_facade);
+	steps.push_back({ 5, 4.0f, 0.0f, false, 6, 0, "stairwell_raster.png" });
+	steps.push_back({ 5, 12.0f, 0.0f, false, 6, 0, "stairwell_deeper.png" });
+	steps.push_back({ 5, 0.0f, 0.0f, true, 30, 0, "stairwell_traced.png" });
+	CaptureStep stair_side{ 5, 0.0f, 0.0f, false, 8, 0, "stairwell_side.png" };
+	stair_side.camera_yaw_offset = 2.2f;
+	steps.push_back(stair_side);
+	steps.push_back({ 6, 4.0f, 0.0f, false, 6, 0, "sky_raster.png" });
+	steps.push_back({ 6, 0.0f, 0.0f, true, 30, 0, "sky_traced.png" });
+	CaptureStep sky_glass_view{ 6, 3.2f, 0.0f, false, 8, 0, "sky_glass_orb.png" };
+	sky_glass_view.camera_yaw_offset = -1.3f;
+	sky_glass_view.camera_distance = 4.0f;
+	steps.push_back(sky_glass_view);
+	CaptureStep sky_glass_traced{ 6, 0.0f, 0.0f, true, 30, 0, "sky_glass_orb_traced.png" };
+	sky_glass_traced.camera_yaw_offset = -1.3f;
+	steps.push_back(sky_glass_traced);
+	CaptureStep sky_side{ 6, 0.0f, 0.0f, false, 10, 0, "sky_side.png" };
+	sky_side.camera_yaw_offset = 2.4f;
+	steps.push_back(sky_side);
+	CaptureStep desert_door{ 1, 27.0f, 0.0f, false, 4, 0, "desert_door.png" };
+	desert_door.show_dialogue = true;
+	steps.push_back(desert_door);
+	steps.push_back({ 3, 0.0f, 0.0f, true, 30, 0, "flowers_traced.png" });
+	steps.push_back({ 2, 0.0f, 0.0f, true, 30, 0, "snow_traced.png" });
+}
+
+void run_capture_step(float delta_seconds, bool frame_rendered)
+{
+	if (application.capture_step_index >= application.capture_steps.size()) {
+		glfwSetWindowShouldClose(application.window, GL_TRUE);
+		return;
+	}
+	CaptureStep &step = application.capture_steps[application.capture_step_index];
+	if (application.capture_step_timer == 0.0f && application.capture_settle_counter == 0) {
+		if (application.current_world_index != step.world_index) {
+			enter_world(step.world_index);
+			application.transition_phase = TransitionPhase::none;
+		}
+		application.tracing_enabled = step.tracing_enabled;
+		application.render_toggles.debug_view = step.debug_view;
+		if (step.camera_distance > 0.0f) application.follow_camera.orbit_distance = step.camera_distance;
+		application.last_submitted_view_projection = glm::mat4(0.0f);
+		if (!step.fidget_name.empty()) {
+			SkinnedCharacter &character = application.player_character;
+			for (size_t fidget_index = 0; fidget_index < character.idle_fidget_count(); ++fidget_index) {
+				if (character.idle_fidget_name(fidget_index) == step.fidget_name) character.play_idle_fidget(fidget_index);
+			}
+		}
+	}
+	application.capture_step_timer += delta_seconds;
+	if (application.capture_step_timer < step.walk_seconds) {
+		application.scripted_forward_input = 1.0f;
+		application.scripted_turn_input = step.turn_rate;
+		return;
+	}
+	application.scripted_forward_input = 0.0f;
+	application.scripted_turn_input = 0.0f;
+	if (step.camera_yaw_offset != 0.0f) {
+		application.follow_camera.orbit_yaw = application.player_yaw + step.camera_yaw_offset;
+		application.seconds_since_orbit_input = 0.0f;
+	}
+	if (frame_rendered) application.capture_settle_counter++;
+	bool tracer_ready = !step.tracing_enabled || application.traced_samples_per_pixel >= std::min(step.settle_frames, 24);
+	if (application.capture_settle_counter >= step.settle_frames && tracer_ready) {
+		save_screenshot(application.capture_folder + "/" + step.file_name);
+		std::cout << "  raster fps " << application.frames_per_second << ", ray fps " << application.ray_tracer.traced_frames_per_second()
+			<< ", spp " << application.traced_samples_per_pixel << ", traced triangles " << application.ray_tracer.static_triangle_count() << std::endl;
+		application.capture_step_index++;
+		application.capture_step_timer = 0.0f;
+		application.capture_settle_counter = 0;
+	}
+}
 }
 
 int main(int argument_count, char **argument_values)
 {
 	for (int argument_index = 1; argument_index < argument_count; ++argument_index) {
 		std::string argument_text = argument_values[argument_index];
+		if ((argument_text == "capture" || argument_text == "--capture") && argument_index + 1 < argument_count) {
+			application.capture_mode = true;
+			application.capture_folder = argument_values[++argument_index];
+		}
+		if (argument_text == "capture_only" && argument_index + 1 < argument_count) {
+			application.capture_name_prefix = argument_values[++argument_index];
+		}
 		if (argument_text == "selftest") self_test.enabled = true;
+		if (argument_text == "capture_character" && argument_index + 1 < argument_count) {
+			application.capture_mode = true;
+			application.capture_character_only = true;
+			application.capture_folder = argument_values[++argument_index];
+		}
 	}
 
 	if (!glfwInit()) {
@@ -708,7 +926,7 @@ int main(int argument_count, char **argument_values)
 	}
 	glfwMakeContextCurrent(application.window);
 	// No vsync when measuring, so frame rate is not capped at screen refresh
-	glfwSwapInterval(1);
+	glfwSwapInterval(application.capture_mode ? 0 : 1);
 	glfwSetKeyCallback(application.window, key_callback);
 	glfwSetScrollCallback(application.window, scroll_callback);
 	glfwSetMouseButtonCallback(application.window, mouse_button_callback);
@@ -726,7 +944,7 @@ int main(int argument_count, char **argument_values)
 	application.dialogue_bubble.initialise();
 	application.dialogue_director.set_script(build_dialogue_script());
 	// Scripted runs stay silent, they are for pictures and timing
-	if (!self_test.enabled) {
+	if (!application.capture_mode && !self_test.enabled) {
 		application.footstep_player.initialise();
 		application.controls_card_open = true;
 	}
@@ -744,6 +962,15 @@ int main(int argument_count, char **argument_values)
 	application.ray_tracer.start(internal_width / 2, internal_height / 2);
 
 	enter_world(0);
+	if (application.capture_mode) {
+		prepare_capture_steps();
+		if (!application.capture_name_prefix.empty()) {
+			auto &steps = application.capture_steps;
+			steps.erase(std::remove_if(steps.begin(), steps.end(), [](const CaptureStep &step) {
+				return step.file_name.rfind(application.capture_name_prefix, 0) != 0;
+			}), steps.end());
+		}
+	}
 
 	double previous_time = glfwGetTime();
 	float frame_rate_timer = 0.0f;
@@ -754,6 +981,8 @@ int main(int argument_count, char **argument_values)
 		float real_delta_seconds = static_cast<float>(current_time - previous_time);
 		float delta_seconds = real_delta_seconds;
 		previous_time = current_time;
+		// Capture runs on a fixed step so output does not depend on machine speed
+		if (application.capture_mode) delta_seconds = 1.0f / 30.0f;
 		delta_seconds = std::min(delta_seconds, 0.1f);
 		application.elapsed_seconds += delta_seconds;
 
@@ -769,6 +998,8 @@ int main(int argument_count, char **argument_values)
 			title_text << std::fixed << std::setprecision(1) << "Tracing the Unbounded World | FPS " << application.frames_per_second;
 			glfwSetWindowTitle(application.window, title_text.str().c_str());
 		}
+
+		if (application.capture_mode) run_capture_step(delta_seconds, true);
 
 		float fade_amount = update_transition(delta_seconds);
 		update_player(delta_seconds);
@@ -835,14 +1066,23 @@ int main(int argument_count, char **argument_values)
 		int framebuffer_width = 0, framebuffer_height = 0;
 		glfwGetFramebufferSize(application.window, &framebuffer_width, &framebuffer_height);
 		application.frame_pipeline.render(frame_inputs, framebuffer_width, framebuffer_height);
-		if (!application.controls_card_open) {
+		bool capture_wants_dialogue = application.capture_mode && application.capture_step_index < application.capture_steps.size() && application.capture_steps[application.capture_step_index].show_dialogue;
+		if (capture_wants_dialogue) application.dialogue_director.finish_current_line();
+		if ((!application.capture_mode && !application.controls_card_open) || capture_wants_dialogue) {
 			application.dialogue_bubble.draw(application.dialogue_director.bubble_content(application.elapsed_seconds), framebuffer_width, framebuffer_height);
 		}
-		draw_overlay_text(framebuffer_width, framebuffer_height);
+		if (!application.capture_mode) draw_overlay_text(framebuffer_width, framebuffer_height);
 		if (application.controls_card_appear > 0.0f) {
 			application.controls_card_content.appear_amount = application.controls_card_appear;
 			application.controls_card_content.time_seconds = application.elapsed_seconds;
 			application.dialogue_bubble.draw_controls_card(application.controls_card_content, framebuffer_width, framebuffer_height);
+		}
+
+		if (application.save_screenshot_requested) {
+			application.save_screenshot_requested = false;
+			std::ostringstream screenshot_name;
+			screenshot_name << "screenshot_" << static_cast<int>(application.elapsed_seconds * 1000.0f) << ".png";
+			save_screenshot(screenshot_name.str());
 		}
 
 		if (self_test.enabled) run_self_test_step();
@@ -861,6 +1101,7 @@ int main(int argument_count, char **argument_values)
 		glfwPollEvents();
 	}
 
+	if (application.capture_mode) std::cout << "Footfalls during capture: " << application.footfall_count << std::endl;
 	application.ray_tracer.stop();
 	application.world_streamer.end_world();
 	application.player_character.release();
@@ -928,6 +1169,7 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 			application.transition_timer = 0.0f;
 		}
 		break;
+	case GLFW_KEY_F12: application.save_screenshot_requested = true; break;
 	default: break;
 	}
 }
