@@ -12,6 +12,7 @@
 #include <world/world_definitions.h>
 #include <world/procedural_meshes.h>
 #include <world/dialogue_lines.h>
+#include <audio/footstep_sounds.h>
 #include <character/idle_fidget.h>
 #include <core/resource_paths.h>
 
@@ -560,6 +561,36 @@ void test_world_sequence()
 	check(start_is_free, "arrival point is clear of building walls");
 	check(front_opening_is_free, "front opening of building is clear to walk through");
 }
+
+void test_footstep_sounds()
+{
+	std::vector<FootstepSurface> all_surfaces = { FootstepSurface::wooden_floor, FootstepSurface::sand, FootstepSurface::snow,
+		FootstepSurface::flowers, FootstepSurface::shin_deep_water, FootstepSurface::shallow_water, FootstepSurface::stone };
+	std::vector<float> surface_lengths;
+	for (FootstepSurface surface : all_surfaces) {
+		std::vector<float> samples = synthesise_footstep(surface, 3U);
+		std::string surface_label = "surface " + std::to_string(static_cast<int>(surface));
+		bool all_finite_and_bounded = true;
+		float energy_sum = 0.0f;
+		for (float sample_value : samples) {
+			all_finite_and_bounded = all_finite_and_bounded && std::isfinite(sample_value) && std::fabs(sample_value) <= 1.0f;
+			energy_sum += sample_value * sample_value;
+		}
+		check(samples.size() > static_cast<size_t>(footstep_sample_rate / 10) && samples.size() < static_cast<size_t>(footstep_sample_rate), surface_label + " step lasts between 0.1 s and 1 s");
+		check(all_finite_and_bounded, surface_label + " samples are finite and never clip");
+		check(energy_sum > 1.0f, surface_label + " step is not silent");
+		// Ends near zero so cutting it off makes no click
+		check(std::fabs(samples.back()) < 1e-3f, surface_label + " fades out at end");
+		check(synthesise_footstep(surface, 3U) == samples, surface_label + " same seed gives same sound");
+		check(synthesise_footstep(surface, 4U) != samples, surface_label + " new seed gives a different step");
+		surface_lengths.push_back(static_cast<float>(samples.size()));
+	}
+	// Wading is longer than walking on top of water, splash and bubbles take time to settle
+	check(surface_lengths[4] > surface_lengths[5], "shin deep water splash lasts longer than shallow one");
+	std::vector<WorldDefinition> world_sequence = build_world_sequence();
+	check(world_sequence[0].footstep_surface == FootstepSurface::wooden_floor && world_sequence[4].footstep_surface == FootstepSurface::shin_deep_water,
+		"house sounds like wood and pool rooms sound like wading");
+}
 }
 
 int main()
@@ -575,6 +606,7 @@ int main()
 	run_test("controls card", test_controls_card);
 	run_test("idle fidgets", test_idle_fidgets);
 	run_test("world sequence data", test_world_sequence);
+	run_test("footstep sounds", test_footstep_sounds);
 	std::cout << passed_check_count << " checks passed, " << failed_check_count << " failed" << std::endl;
 	return failed_check_count;
 }

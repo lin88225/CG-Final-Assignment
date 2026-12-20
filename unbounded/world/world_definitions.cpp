@@ -220,6 +220,7 @@ WorldDefinition make_house_world()
 {
 	WorldDefinition house_world;
 	house_world.world_name = "house";
+	house_world.footstep_surface = FootstepSurface::wooden_floor;
 	house_world.is_infinite = false;
 	// Dusk outside: deep red sky behind a line of black bare trees
 	house_world.sky_zenith_colour = glm::vec3(0.1f, 0.025f, 0.05f);
@@ -281,6 +282,7 @@ WorldDefinition make_desert_world()
 {
 	WorldDefinition desert_world;
 	desert_world.world_name = "desert";
+	desert_world.footstep_surface = FootstepSurface::sand;
 	desert_world.base_seed = 1101U;
 	desert_world.sky_zenith_colour = glm::vec3(0.34f, 0.44f, 0.72f);
 	desert_world.sky_horizon_colour = glm::vec3(0.82f, 0.58f, 0.5f);
@@ -367,6 +369,7 @@ WorldDefinition make_snow_forest_world()
 {
 	WorldDefinition snow_world;
 	snow_world.world_name = "snow forest";
+	snow_world.footstep_surface = FootstepSurface::snow;
 	snow_world.base_seed = 2207U;
 	snow_world.sky_zenith_colour = glm::vec3(0.03f, 0.05f, 0.12f);
 	snow_world.sky_horizon_colour = glm::vec3(0.13f, 0.18f, 0.32f);
@@ -438,6 +441,7 @@ WorldDefinition make_flower_field_world()
 {
 	WorldDefinition flower_world;
 	flower_world.world_name = "flower field";
+	flower_world.footstep_surface = FootstepSurface::flowers;
 	flower_world.base_seed = 3313U;
 	flower_world.sky_zenith_colour = glm::vec3(0.0f, 0.0f, 0.0f);
 	flower_world.sky_horizon_colour = glm::vec3(0.02f, 0.004f, 0.008f);
@@ -484,6 +488,7 @@ WorldDefinition make_flooded_tunnel_world()
 {
 	WorldDefinition tunnel_world;
 	tunnel_world.world_name = "pool rooms";
+	tunnel_world.footstep_surface = FootstepSurface::shin_deep_water;
 	tunnel_world.base_seed = 4421U;
 	tunnel_world.is_corridor = true;
 	tunnel_world.chunk_ring_radius = 5;
@@ -542,6 +547,7 @@ WorldDefinition make_stairwell_world()
 {
 	WorldDefinition stair_world;
 	stair_world.world_name = "stairwell";
+	stair_world.footstep_surface = FootstepSurface::stone;
 	stair_world.base_seed = 6637U;
 	stair_world.is_corridor = true;
 	stair_world.chunk_ring_radius = 4;
@@ -586,6 +592,7 @@ WorldDefinition make_sky_mirror_world()
 {
 	WorldDefinition sky_world;
 	sky_world.world_name = "sky mirror";
+	sky_world.footstep_surface = FootstepSurface::shallow_water;
 	sky_world.base_seed = 5531U;
 	sky_world.sky_zenith_colour = glm::vec3(0.02f, 0.12f, 0.5f);
 	sky_world.sky_horizon_colour = glm::vec3(0.22f, 0.44f, 0.82f);

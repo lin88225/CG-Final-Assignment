@@ -12,6 +12,7 @@
 #include <limits>
 
 namespace {
+
 // Reads one component of any glTF type as float, normalising integer types when asked
 template <typename ComponentType>
 float read_component_as_float(const unsigned char *component_pointer, bool is_normalised)
@@ -105,6 +106,7 @@ std::string to_lower_case(std::string text)
 	std::transform(text.begin(), text.end(), text.begin(), [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
 	return text;
 }
+
 }
 
 bool SkinnedCharacter::load(const std::string &model_path, float target_height_metres)
@@ -128,6 +130,7 @@ bool SkinnedCharacter::load(const std::string &model_path, float target_height_m
 	read_primitives(gltf_model);
 	choose_clips();
 	compute_normalisation(target_height_metres);
+	calibrate_foot_contact();
 	find_fidget_joints();
 	update_pose(0.0f, 0.0f, 0.0f);
 	std::cout << "Loaded character " << model_path << " with " << skin_joint_nodes.size() << " joints and " << clips.size() << " clips" << std::endl;
@@ -516,6 +519,60 @@ void SkinnedCharacter::compute_normalisation(float target_height_metres)
 	model_normalisation = glm::scale(model_normalisation, glm::vec3(scale_factor));
 	model_normalisation = glm::translate(model_normalisation, -foot_centre);
 	std::cout << "Character bind height " << model_height << " scaled by " << scale_factor << std::endl;
+}
+
+std::vector<float> SkinnedCharacter::current_foot_heights() const
+{
+	std::vector<float> foot_heights;
+	for (int foot_node : foot_node_indices) {
+		foot_heights.push_back((model_normalisation * global_node_transforms[foot_node][3]).y);
+	}
+	return foot_heights;
+}
+
+void SkinnedCharacter::calibrate_foot_contact()
+{
+	foot_node_indices.clear();
+	foot_contact_heights.clear();
+	foot_is_left_side.clear();
+	// A foot is parent of a toe joint, or failing that any joint named foot
+	for (size_t node_index = 0; node_index < node_names.size(); ++node_index) {
+		int parent_index = parent_of_node[node_index];
+		if (node_names[node_index].find("toe") != std::string::npos && parent_index >= 0
+			&& std::find(foot_node_indices.begin(), foot_node_indices.end(), parent_index) == foot_node_indices.end()) {
+			foot_node_indices.push_back(parent_index);
+		}
+	}
+	if (foot_node_indices.empty()) {
+		for (size_t node_index = 0; node_index < node_names.size(); ++node_index) {
+			if (node_names[node_index].find("foot") != std::string::npos) foot_node_indices.push_back(static_cast<int>(node_index));
+		}
+	}
+	if (foot_node_indices.empty() || walk_clip_index < 0) {
+		foot_node_indices.clear();
+		return;
+	}
+	// Sample one walk cycle: a foot is planted in lowest quarter of its swing
+	std::vector<float> lowest_heights(foot_node_indices.size(), 1e9f), highest_heights(foot_node_indices.size(), -1e9f);
+	float clip_duration = std::max(walk_clip_duration(), 0.1f);
+	const int sample_count = 64;
+	for (int sample_index = 0; sample_index < sample_count; ++sample_index) {
+		update_pose(0.0f, clip_duration * sample_index / sample_count, 1.0f);
+		std::vector<float> foot_heights = current_foot_heights();
+		for (size_t foot_index = 0; foot_index < foot_heights.size(); ++foot_index) {
+			lowest_heights[foot_index] = std::min(lowest_heights[foot_index], foot_heights[foot_index]);
+			highest_heights[foot_index] = std::max(highest_heights[foot_index], foot_heights[foot_index]);
+		}
+	}
+	for (size_t foot_index = 0; foot_index < foot_node_indices.size(); ++foot_index) {
+		foot_contact_heights.push_back(lowest_heights[foot_index] + 0.25f * (highest_heights[foot_index] - lowest_heights[foot_index]));
+		// Rig names mark sides as left, .l or _l
+		const std::string &foot_name = node_names[foot_node_indices[foot_index]];
+		bool named_left = foot_name.find("left") != std::string::npos || foot_name.find(".l") != std::string::npos || foot_name.find("_l") != std::string::npos;
+		foot_is_left_side.push_back(named_left);
+	}
+	update_pose(0.0f, 0.0f, 0.0f);
+	std::cout << "Footsteps follow " << foot_node_indices.size() << " foot joints" << std::endl;
 }
 
 void SkinnedCharacter::append_tracer_materials(std::vector<TracerMaterial> &output_materials) const

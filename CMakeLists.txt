@@ -25,6 +25,7 @@ include_directories(
 	external/glm-0.9.7.1/
 	external/glad-3.3/include/
 	external/tinygltf-2.9.3/
+	external/miniaudio-0.11.26/
 	external/
 	unbounded/
 )
@@ -50,6 +51,9 @@ add_executable(tracing_unbounded
 	unbounded/core/third_person_camera.cpp
 	unbounded/raytrace/bounding_volume_hierarchy.cpp
 	unbounded/raytrace/cpu_ray_tracer.cpp
+	unbounded/audio/footstep_sounds.cpp
+	unbounded/audio/footstep_player.cpp
+	unbounded/audio/miniaudio_implementation.c
 )
 
 target_link_libraries(tracing_unbounded
@@ -89,6 +93,7 @@ add_executable(unbounded_tests
 	unbounded/raytrace/cpu_ray_tracer.cpp
 	unbounded/character/gltf_implementation.cpp
 	unbounded/character/idle_fidget.cpp
+	unbounded/audio/footstep_sounds.cpp
 )
 target_link_libraries(unbounded_tests
 	${OPENGL_LIBRARY}
@@ -100,7 +105,8 @@ add_test(NAME unbounded_tests COMMAND unbounded_tests)
 add_test(NAME render_self_test COMMAND tracing_unbounded selftest WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
 set_tests_properties(render_self_test PROPERTIES TIMEOUT 600)
 
-# macOS: OpenGL is marked deprecated there but 3.3 core still works
+# macOS: OpenGL is marked deprecated there but 3.3 core still works, and miniaudio needs Apple's audio frameworks
 if(APPLE)
 	target_compile_definitions(tracing_unbounded PRIVATE GL_SILENCE_DEPRECATION)
+	target_link_libraries(tracing_unbounded "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox")
 endif()

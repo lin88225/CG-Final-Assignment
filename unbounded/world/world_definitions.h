@@ -3,6 +3,7 @@
 
 #include <render/mesh_buffer.h>
 
+#include <audio/footstep_sounds.h>
 #include <glm/glm.hpp>
 #include <map>
 #include <string>
@@ -115,6 +116,8 @@ struct WorldDefinition {
 	float standing_water_depth = 0.0f;
 	// Props of every kind stay this far from arrival point, leaves room for a building there
 	float arrival_clearing_radius = 0.0f;
+	// What her steps sound like in this world
+	FootstepSurface footstep_surface = FootstepSurface::sand;
 	// Light lost per metre of water in red, green and blue, red goes first so deep water turns teal
 	glm::vec3 standing_water_absorption = glm::vec3(1.8f, 0.5f, 0.6f);
 	// Colour light picks up inside water, seen where path through it is long

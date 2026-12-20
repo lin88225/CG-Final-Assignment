@@ -95,6 +95,13 @@ public:
 	bool is_fidgeting() const { return active_fidget_index >= 0 || fidget_from_model_clip; }
 	size_t joint_count() const { return skin_joint_nodes.size(); }
 
+	// Foot joints found from toe joints or names, one entry per foot, empty when rig has none
+	size_t foot_count() const { return foot_node_indices.size(); }
+	// Height of each foot joint above floor in current pose, in metres after normalisation
+	std::vector<float> current_foot_heights() const;
+	// Below this height a foot counts as planted, set from lowest and highest point of foot in walk clip
+	float foot_contact_height(size_t foot_index) const { return foot_contact_heights[foot_index]; }
+	bool foot_is_left(size_t foot_index) const { return foot_is_left_side[foot_index]; }
 	bool is_loaded() const { return !primitive_list.empty(); }
 
 private:
@@ -107,6 +114,8 @@ private:
 	std::vector<NodePose> build_blended_pose(float idle_time_seconds, float walk_time_seconds, float walk_amount) const;
 	void compute_skinning_matrices(const std::vector<NodePose> &poses);
 	void compute_normalisation(float target_height_metres);
+	// Finds feet and samples walk clip to learn how low a planted foot sits
+	void calibrate_foot_contact();
 	void find_fidget_joints();
 	void apply_idle_fidget(std::vector<NodePose> &poses) const;
 
@@ -127,6 +136,9 @@ private:
 	std::vector<glm::mat4> skinning_matrices;
 	std::vector<glm::mat4> global_node_transforms;
 	glm::mat4 model_normalisation = glm::mat4(1.0f);
+	std::vector<int> foot_node_indices;
+	std::vector<float> foot_contact_heights;
+	std::vector<bool> foot_is_left_side;
 
 	std::vector<int> nodes_parent_first;
 	std::vector<std::vector<int>> children_of_node;

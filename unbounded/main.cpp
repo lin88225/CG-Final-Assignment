@@ -12,6 +12,7 @@
 #include <render/dialogue_bubble.h>
 #include <core/dialogue_director.h>
 #include <core/controls_card_text.h>
+#include <audio/footstep_player.h>
 #include <core/hash_noise.h>
 #include <world/weather_particles.h>
 #include <render/texture_library.h>
@@ -71,6 +72,11 @@ struct ApplicationState {
 	// Flat surface of standing water in local coordinates, ground at arrival point plus world's water depth
 	float standing_water_level = 0.0f;
 	uint32_t particle_material_index = 0;
+	// Half walk cycles counted so far, a footstep sounds each time this changes
+	long long footfall_count = 0;
+	// Whether each foot was planted last frame, a step plays when one goes from lifted to planted
+	std::vector<bool> foot_was_planted;
+	FootstepPlayer footstep_player;
 	float idle_animation_time = 0.0f;
 	// Idle fidgets: she stretches, scratches her head or cocks a hip after standing still a while
 	float seconds_standing_still = 0.0f;
@@ -340,6 +346,34 @@ void update_player(float delta_seconds)
 	application.player_character.advance_one_shot(delta_seconds);
 	application.player_character.advance_idle_fidget(delta_seconds);
 	application.player_character.update_pose(application.idle_animation_time, application.walk_animation_time, application.walk_blend);
+
+	// A step sounds when a foot joint drops into its planted height, so sound lands with animation
+	// Rigs without feet fall back to one step every half walk cycle
+	float footstep_volume = is_running ? 0.95f : 0.7f;
+	auto play_footstep = [&](bool is_left_foot, uint32_t step_seed) {
+		float pitch_jitter = 0.94f + 0.12f * static_cast<float>(hash_unsigned_32(step_seed) & 1023U) / 1023.0f;
+		application.footstep_player.play_step(current_world().footstep_surface, footstep_volume, pitch_jitter * (is_running ? 1.06f : 1.0f), is_left_foot ? -0.2f : 0.2f);
+	};
+	bool walking_now = application.walk_blend > 0.5f && step_length > 0.0f;
+	SkinnedCharacter &character = application.player_character;
+	if (character.foot_count() > 0) {
+		std::vector<float> foot_heights = character.current_foot_heights();
+		application.foot_was_planted.resize(foot_heights.size(), true);
+		for (size_t foot_index = 0; foot_index < foot_heights.size(); ++foot_index) {
+			bool planted = foot_heights[foot_index] < character.foot_contact_height(foot_index);
+			if (planted && !application.foot_was_planted[foot_index] && walking_now) {
+				play_footstep(character.foot_is_left(foot_index), static_cast<uint32_t>(++application.footfall_count));
+			}
+			application.foot_was_planted[foot_index] = planted;
+		}
+	} else {
+		float half_cycle_seconds = std::max(0.2f, character.walk_clip_duration() * 0.5f);
+		long long current_footfall = static_cast<long long>(std::floor(application.walk_animation_time / half_cycle_seconds));
+		if (current_footfall != application.footfall_count) {
+			application.footfall_count = current_footfall;
+			if (walking_now) play_footstep((current_footfall & 1) == 0, static_cast<uint32_t>(current_footfall));
+		}
+	}
 }
 
 void update_doors(float delta_seconds)
@@ -691,8 +725,11 @@ int main(int argument_count, char **argument_values)
 	application.text_overlay.initialise();
 	application.dialogue_bubble.initialise();
 	application.dialogue_director.set_script(build_dialogue_script());
-	// Scripted runs skip controls card
-	if (!self_test.enabled) application.controls_card_open = true;
+	// Scripted runs stay silent, they are for pictures and timing
+	if (!self_test.enabled) {
+		application.footstep_player.initialise();
+		application.controls_card_open = true;
+	}
 
 	// Custom design area: put your own character at model/character.glb
 	std::string character_path = resource_exists("model/character.glb") ? resolve_resource_path("model/character.glb") : resolve_resource_path("model/bot/bot.gltf");
@@ -832,6 +869,7 @@ int main(int argument_count, char **argument_values)
 	application.frame_pipeline.release();
 	application.text_overlay.release();
 	application.dialogue_bubble.release();
+	application.footstep_player.release();
 	glDeleteTextures(1, &application.traced_texture);
 	glfwTerminate();
 	return application.benchmark_exit_code;
@@ -874,6 +912,9 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	case GLFW_KEY_ENTER:
 	case GLFW_KEY_SPACE:
 		application.dialogue_director.advance();
+		break;
+	case GLFW_KEY_M:
+		application.footstep_player.set_muted(!application.footstep_player.muted());
 		break;
 	case GLFW_KEY_K:
 		// Character pixel grid cycles 2, 3, off
