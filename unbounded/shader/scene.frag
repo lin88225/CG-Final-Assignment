@@ -108,6 +108,7 @@ void main()
 		float view_distance = length(world_position - camera_position);
 		vec3 rippled_normal = water_ripple_normal(world_position.xz, time_seconds, view_distance);
 		direct_light_output = water_surface_colour(view_direction, rippled_normal, direct_light_output + ambient_light_output);
+		direct_light_output += celestial_colour * 0.14 * water_glint(world_position.xz, time_seconds, view_distance) * shadow_amount;
 		ambient_light_output = vec3(0.0);
 	}
 	view_normal_output = vec4(normalize(mat3(view_matrix) * surface_normal), character_mask_value);

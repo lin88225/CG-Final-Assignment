@@ -114,11 +114,74 @@ glm::vec3 sky_above_horizon(glm::vec3 view_direction, const TracerFrameSettings 
 	return add_clouds(gradient_colour + frame_settings.celestial_colour * (disc_mask + halo), view_direction, frame_settings);
 }
 
-// Flat water for now, swell, chop and wakes come later
-glm::vec3 water_ripple_normal(glm::vec2, float, const TracerFrameSettings &)
+// Periodic value noise, same lattice wrap as water_periodic_noise in sky_common.glsl
+int positive_modulo(int value, int period)
 {
-	return glm::vec3(0.0f, 1.0f, 0.0f);
+	return ((value % period) + period) % period;
 }
+
+float water_periodic_noise(glm::vec2 position, int period_x, int period_y)
+{
+	glm::vec2 cell = glm::floor(position);
+	glm::vec2 fraction = position - cell;
+	glm::vec2 fade = fraction * fraction * (3.0f - 2.0f * fraction);
+	int low_x = positive_modulo(static_cast<int>(cell.x), period_x), low_y = positive_modulo(static_cast<int>(cell.y), period_y);
+	int high_x = positive_modulo(static_cast<int>(cell.x) + 1, period_x), high_y = positive_modulo(static_cast<int>(cell.y) + 1, period_y);
+	float bottom_row = glm::mix(sky_hash_unit(low_x, low_y), sky_hash_unit(high_x, low_y), fade.x);
+	float top_row = glm::mix(sky_hash_unit(low_x, high_y), sky_hash_unit(high_x, high_y), fade.x);
+	return glm::mix(bottom_row, top_row, fade.y);
+}
+
+glm::vec2 water_noise_slope(glm::vec2 noise_position, int period_x, int period_y)
+{
+	float centre_value = water_periodic_noise(noise_position, period_x, period_y);
+	return glm::vec2(water_periodic_noise(noise_position + glm::vec2(0.5f, 0.0f), period_x, period_y) - centre_value,
+		water_periodic_noise(noise_position + glm::vec2(0.0f, 0.5f), period_x, period_y) - centre_value);
+}
+
+glm::vec2 water_wake_slope(glm::vec2 local_xz, const TracerFrameSettings &frame_settings)
+{
+	glm::vec2 slope_sum(0.0f);
+	for (const glm::vec4 &wake_source : frame_settings.water_wake_sources) {
+		glm::vec2 offset_from_step = local_xz - glm::vec2(wake_source.x, wake_source.y);
+		float distance_from_step = glm::length(offset_from_step);
+		float front_radius = 0.15f + wake_source.z * 1.1f;
+		float distance_behind_front = front_radius - distance_from_step;
+		if (distance_behind_front < 0.0f || distance_behind_front > 1.3f) continue;
+		float envelope = smooth_step_between(0.0f, 0.06f, distance_behind_front) * std::exp(-distance_behind_front * 2.4f) * std::exp(-wake_source.z * 0.8f) / (1.0f + front_radius * 0.9f);
+		slope_sum += offset_from_step / std::max(distance_from_step, 1e-3f) * std::cos(distance_behind_front * 15.0f) * envelope * wake_source.w;
+	}
+	return slope_sum;
+}
+
+glm::vec3 water_ripple_normal(glm::vec2 local_xz, float view_distance, const TracerFrameSettings &frame_settings)
+{
+	const float water_wave_unit = 6.2831853f / 256.0f;
+	float time_seconds = frame_settings.time_seconds;
+	glm::vec2 world_xz = local_xz + frame_settings.water_world_offset;
+	glm::vec2 slope(
+		0.018f * std::cos(world_xz.x * 69.0f * water_wave_unit + time_seconds * 1.1f) + 0.01f * std::cos(world_xz.x * 126.0f * water_wave_unit + world_xz.y * 53.0f * water_wave_unit + time_seconds * 1.7f),
+		0.018f * std::cos(world_xz.y * 77.0f * water_wave_unit + time_seconds * 0.9f) + 0.01f * std::cos(world_xz.y * 110.0f * water_wave_unit - world_xz.x * 45.0f * water_wave_unit + time_seconds * 1.5f));
+	float chop_strength = 1.0f - smooth_step_between(8.0f, 30.0f, view_distance);
+	if (chop_strength > 0.0f) {
+		glm::vec2 texel_xz = glm::floor(world_xz * 6.0f) / 6.0f;
+		glm::vec2 streak_slope = water_noise_slope(texel_xz * glm::vec2(0.75f, 2.5f) + glm::vec2(time_seconds * 0.3f, time_seconds * 0.08f), 192, 640);
+		glm::vec2 cross_slope = water_noise_slope(texel_xz * glm::vec2(3.0f, 2.25f) - glm::vec2(time_seconds * 0.5f, time_seconds * 0.6f), 768, 576);
+		slope += (streak_slope * glm::vec2(0.75f, 2.5f) * 0.07f + cross_slope * glm::vec2(3.0f, 2.25f) * 0.018f) * chop_strength;
+	}
+	slope += water_wake_slope(local_xz, frame_settings);
+	return glm::normalize(glm::vec3(-slope.x, 1.0f, -slope.y));
+}
+
+float water_glint(glm::vec2 local_xz, float view_distance, const TracerFrameSettings &frame_settings)
+{
+	glm::vec2 texel_position = glm::floor((local_xz + frame_settings.water_world_offset) * 6.0f);
+	int texel_x = positive_modulo(static_cast<int>(texel_position.x), 1536), texel_y = positive_modulo(static_cast<int>(texel_position.y), 1536);
+	int twinkle_step = static_cast<int>(std::floor(frame_settings.time_seconds * 3.0f));
+	float texel_random = sky_hash_unit(texel_x + twinkle_step * 7919, texel_y + twinkle_step * 104729);
+	return (texel_random >= 0.992f ? 1.0f : 0.0f) * (1.0f - smooth_step_between(3.0f, 16.0f, view_distance));
+}
+
 // Same as sky_radiance in sky_common.glsl, open water worlds show water below horizon
 glm::vec3 sky_radiance(glm::vec3 view_direction, const TracerFrameSettings &frame_settings)
 {
@@ -373,6 +436,9 @@ glm::vec3 CpuRayTracer::trace_path(TracerRay ray, const TracerSceneSnapshot &sce
 		glm::vec3 reflected_colour = trace_path(make_ray(offset_origin, reflected_direction), scene_snapshot, random_state, bounce_depth + 1, nullptr);
 		surface_colour = glm::mix(surface_colour, reflected_colour, frame_settings.water_reflectivity);
 		// Glint only where sun reaches, same as shadow factor in raster
+		if (sun_reaches_surface) {
+			surface_colour += frame_settings.celestial_colour * 0.14f * water_glint(water_xz, view_distance, frame_settings);
+		}
 	} else if (frame_settings.enable_mirror_reflection && material.mirror_reflectivity > 0.0f && bounce_depth < 2) {
 	// Mirror reflection with Schlick Fresnel, recursion capped at two bounces
 		float view_cosine = std::max(0.0f, glm::dot(-ray.direction, surface_normal));

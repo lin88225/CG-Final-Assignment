@@ -233,6 +233,15 @@ void apply_origin_shift(glm::vec3 origin_shift)
 	application.gather_centre += origin_shift;
 }
 
+// Local origin in absolute ground coordinates, wrapped into one water pattern period
+glm::vec2 water_world_offset()
+{
+	glm::dvec2 absolute_origin = application.world_streamer.absolute_origin();
+	// Water pattern repeats every 256 m, so wrapping here is exact and never shows a seam
+	auto wrap_into_period = [](double coordinate) { return static_cast<float>(coordinate - 256.0 * std::floor(coordinate / 256.0)); };
+	return glm::vec2(wrap_into_period(absolute_origin.x), wrap_into_period(absolute_origin.y));
+}
+
 glm::mat4 character_model_matrix()
 {
 	glm::mat4 model_matrix = glm::translate(glm::mat4(1.0f), application.player_position);
@@ -504,6 +513,10 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 	frame_settings.water_horizon_enabled = world.ground_is_open_water;
 	frame_settings.water_albedo = world.ground_tint;
 	frame_settings.water_reflectivity = world.ground_mirror_reflectivity;
+	if (world.ground_is_open_water) {
+		frame_settings.water_wake_sources = application.trace_trail.recent_wake_sources(24, 3.5f);
+		frame_settings.water_world_offset = water_world_offset();
+	}
 	frame_settings.trail_marks = application.trace_trail.marks_for_tracer();
 	frame_settings.trail_style = static_cast<int>(application.trace_trail.trail_style());
 	frame_settings.trail_colour = application.trace_trail.colour();
@@ -724,6 +737,10 @@ int main(int argument_count, char **argument_values)
 		frame_inputs.camera_position = application.follow_camera.eye_position;
 		frame_inputs.shadow_focus = application.player_position;
 		frame_inputs.time_seconds = application.elapsed_seconds;
+		if (current_world().ground_is_open_water) {
+			frame_inputs.water_wake_sources = application.trace_trail.recent_wake_sources(24, 3.5f);
+			frame_inputs.water_world_offset = water_world_offset();
+		}
 		frame_inputs.traced_texture = application.tracing_enabled && application.traced_texture_width > 0 ? application.traced_texture : 0;
 		// Weight rises as samples pile up, so noisy first samples barely show while moving
 		// Eased over about half a second so image does not pump when walking starts or stops

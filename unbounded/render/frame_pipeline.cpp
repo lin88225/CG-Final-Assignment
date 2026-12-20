@@ -474,6 +474,12 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		set_uniform(scene_program->program_id, "prop_fade_end", world.prop_fade_end);
 		set_uniform(scene_program->program_id, "character_mask_value", scene_program == &skinned_scene_program ? 1.0f : 0.0f);
 		set_sky_uniforms(scene_program->program_id, world, frame_inputs.time_seconds);
+		set_uniform(scene_program->program_id, "water_world_offset", frame_inputs.water_world_offset);
+		int wake_count = static_cast<int>(std::min<size_t>(frame_inputs.water_wake_sources.size(), 24));
+		set_uniform(scene_program->program_id, "water_wake_count", wake_count);
+		if (wake_count > 0) {
+			glUniform4fv(uniform_location(scene_program->program_id, "water_wake_sources"), wake_count, glm::value_ptr(frame_inputs.water_wake_sources[0]));
+		}
 		glUniform1i(scene_program->albedo_texture, 0);
 		glUniform1i(scene_program->shadow_map, 1);
 		glActiveTexture(GL_TEXTURE1);

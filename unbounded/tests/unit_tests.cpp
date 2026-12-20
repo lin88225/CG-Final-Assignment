@@ -268,11 +268,24 @@ void test_trace_trail()
 	check(std::fabs(trail.total_distance_walked - 10.0f) < 1e-3f, "trail adds up walked distance");
 	check(trail.mark_count() >= 13 && trail.mark_count() <= 15, "ripple marks are about 0.7 m apart (" + std::to_string(trail.mark_count()) + " marks)");
 
-	// Origin shift moves marks with world
-	glm::vec4 before_shift = trail.marks_for_tracer().back();
+	std::vector<glm::vec4> wake_sources = trail.recent_wake_sources(24, 1.0f);
+	bool ordered_newest_first = true;
+	bool within_age_limit = true;
+	for (size_t source_index = 0; source_index < wake_sources.size(); ++source_index) {
+		within_age_limit = within_age_limit && wake_sources[source_index].z <= 1.0f;
+		if (source_index > 0) ordered_newest_first = ordered_newest_first && wake_sources[source_index].z >= wake_sources[source_index - 1].z;
+	}
+	check(!wake_sources.empty(), "recent steps give wake sources");
+	check(ordered_newest_first, "wake sources come newest first");
+	check(within_age_limit, "wake sources respect age limit");
+	check(trail.recent_wake_sources(3, 100.0f).size() == 3, "wake list respects count limit");
+	check(std::fabs(wake_sources.front().w - 1.4f) < 1e-5f, "running step keeps its stronger wake");
+
+	// Origin shift moves marks with world so wakes stay under feet
+	glm::vec4 before_shift = trail.recent_wake_sources(1, 100.0f).front();
 	trail.apply_origin_shift(glm::vec3(16.0f, 0.0f, -32.0f));
-	glm::vec4 after_shift = trail.marks_for_tracer().back();
-	check(std::fabs(after_shift.x - before_shift.x - 16.0f) < 1e-4f && std::fabs(after_shift.y - before_shift.y + 32.0f) < 1e-4f, "origin shift moves marks");
+	glm::vec4 after_shift = trail.recent_wake_sources(1, 100.0f).front();
+	check(std::fabs(after_shift.x - before_shift.x - 16.0f) < 1e-4f && std::fabs(after_shift.y - before_shift.y + 32.0f) < 1e-4f, "origin shift moves wake sources");
 }
 
 void test_camera_follows_player()

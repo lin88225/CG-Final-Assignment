@@ -88,11 +88,97 @@ vec3 sky_above_horizon(vec3 view_direction)
 	return add_clouds(sky_colour, view_direction);
 }
 
-// Flat water for now, swell, chop and wakes come later
+// Water texture: slow swell, wind chop on a coarse texel grid and rings spreading from each step
+// cpu_ray_tracer.cpp repeats these sums line for line so traced and raster water match
+// Every term repeats exactly every 256 m, so offset can wrap at 256 m with no visible jump however far player walks
+const int water_wake_limit = 24;
+uniform vec4 water_wake_sources[water_wake_limit];
+uniform int water_wake_count;
+// Absolute position of local origin, wrapped into [0, 256) m
+uniform vec2 water_world_offset;
+
+const float water_pattern_period = 256.0;
+// Wave numbers are whole cycles per 256 m
+const float water_wave_unit = 6.2831853 / water_pattern_period;
+
+int positive_modulo(int value, int period)
+{
+	return ((value % period) + period) % period;
+}
+
+// Value noise whose lattice wraps after given cell counts, so pattern tiles seamlessly
+float water_periodic_noise(vec2 position, ivec2 period_cells)
+{
+	vec2 cell = floor(position);
+	vec2 fraction = position - cell;
+	vec2 fade = fraction * fraction * (3.0 - 2.0 * fraction);
+	ivec2 cell_index = ivec2(cell);
+	ivec2 cell_low = ivec2(positive_modulo(cell_index.x, period_cells.x), positive_modulo(cell_index.y, period_cells.y));
+	ivec2 cell_high = ivec2(positive_modulo(cell_index.x + 1, period_cells.x), positive_modulo(cell_index.y + 1, period_cells.y));
+	float corner_00 = sky_hash_unit(cell_low);
+	float corner_10 = sky_hash_unit(ivec2(cell_high.x, cell_low.y));
+	float corner_01 = sky_hash_unit(ivec2(cell_low.x, cell_high.y));
+	float corner_11 = sky_hash_unit(cell_high);
+	return mix(mix(corner_00, corner_10, fade.x), mix(corner_01, corner_11, fade.x), fade.y);
+}
+
+// Slope of periodic noise by finite difference, half a cell apart
+vec2 water_noise_slope(vec2 noise_position, ivec2 period_cells)
+{
+	float centre_value = water_periodic_noise(noise_position, period_cells);
+	return vec2(water_periodic_noise(noise_position + vec2(0.5, 0.0), period_cells) - centre_value,
+		water_periodic_noise(noise_position + vec2(0.0, 0.5), period_cells) - centre_value);
+}
+
+// Each wake is a short packet of rings behind a front that moves out at walking pace
+vec2 water_wake_slope(vec2 local_xz)
+{
+	vec2 slope_sum = vec2(0.0);
+	for (int wake_index = 0; wake_index < water_wake_count; ++wake_index) {
+		vec4 wake_source = water_wake_sources[wake_index];
+		vec2 offset_from_step = local_xz - wake_source.xy;
+		float distance_from_step = length(offset_from_step);
+		float front_radius = 0.15 + wake_source.z * 1.1;
+		float distance_behind_front = front_radius - distance_from_step;
+		if (distance_behind_front < 0.0 || distance_behind_front > 1.3) continue;
+		// Rings 0.42 m apart, sharp leading edge, weaker inside and as packet spreads and ages
+		float envelope = smoothstep(0.0, 0.06, distance_behind_front) * exp(-distance_behind_front * 2.4) * exp(-wake_source.z * 0.8) / (1.0 + front_radius * 0.9);
+		slope_sum += offset_from_step / max(distance_from_step, 1e-3) * cos(distance_behind_front * 15.0) * envelope * wake_source.w;
+	}
+	return slope_sum;
+}
+
 vec3 water_ripple_normal(vec2 local_xz, float time_seconds, float view_distance)
 {
-	return vec3(0.0, 1.0, 0.0);
+	vec2 world_xz = local_xz + water_world_offset;
+	vec2 slope = vec2(
+		0.018 * cos(world_xz.x * 69.0 * water_wave_unit + time_seconds * 1.1) + 0.01 * cos(world_xz.x * 126.0 * water_wave_unit + world_xz.y * 53.0 * water_wave_unit + time_seconds * 1.7),
+		0.018 * cos(world_xz.y * 77.0 * water_wave_unit + time_seconds * 0.9) + 0.01 * cos(world_xz.y * 110.0 * water_wave_unit - world_xz.x * 45.0 * water_wave_unit + time_seconds * 1.5));
+	// Chop snaps to 1/6 m texels so reflections break into flat PS1 style facets
+	// Fades out by 30 m where texels get smaller than a screen pixel and would shimmer
+	float chop_strength = 1.0 - smoothstep(8.0, 30.0, view_distance);
+	if (chop_strength > 0.0) {
+		vec2 texel_xz = floor(world_xz * 6.0) / 6.0;
+		// Long streaks across wind, then short cross ripples, both drift with time. Scales give whole cells per 256 m
+		vec2 streak_slope = water_noise_slope(texel_xz * vec2(0.75, 2.5) + vec2(time_seconds * 0.3, time_seconds * 0.08), ivec2(192, 640));
+		vec2 cross_slope = water_noise_slope(texel_xz * vec2(3.0, 2.25) - vec2(time_seconds * 0.5, time_seconds * 0.6), ivec2(768, 576));
+		slope += (streak_slope * vec2(0.75, 2.5) * 0.07 + cross_slope * vec2(3.0, 2.25) * 0.018) * chop_strength;
+	}
+	slope += water_wake_slope(local_xz);
+	return normalize(vec3(-slope.x, 1.0, -slope.y));
 }
+
+// Single texel glints near camera, a new random set lights up three times a second
+float water_glint(vec2 local_xz, float time_seconds, float view_distance)
+{
+	ivec2 texel_cell = ivec2(floor((local_xz + water_world_offset) * 6.0));
+	// 1536 texels make 256 m, so glints repeat with rest of pattern
+	texel_cell = ivec2(positive_modulo(texel_cell.x, 1536), positive_modulo(texel_cell.y, 1536));
+	int twinkle_step = int(floor(time_seconds * 3.0));
+	float texel_random = sky_hash_unit(texel_cell + ivec2(twinkle_step * 7919, twinkle_step * 104729));
+	return step(0.992, texel_random) * (1.0 - smoothstep(3.0, 16.0, view_distance));
+}
+
 // Colour of water seen along a ray that hits it, lit colour is what a matt surface would show there
 vec3 water_surface_colour(vec3 view_direction, vec3 water_normal, vec3 lit_colour)
 {

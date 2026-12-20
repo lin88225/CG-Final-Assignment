@@ -5,6 +5,7 @@
 #include <vector>
 
 namespace {
+
 // Ring buffer limit keeps trail cheap however long player walks
 const size_t maximum_mark_count = 900;
 
@@ -16,6 +17,7 @@ float step_spacing_for(TrailStyle trail_style)
 	default: return 0.42f;
 	}
 }
+
 }
 
 void TraceTrail::reset(TrailStyle new_style, glm::vec3 new_colour)
@@ -66,6 +68,16 @@ std::vector<glm::vec4> TraceTrail::marks_for_tracer() const
 		tracer_marks.emplace_back(trail_mark.local_position.x, trail_mark.local_position.z, trail_mark.yaw_radians, trail_mark.age_seconds);
 	}
 	return tracer_marks;
+}
+
+std::vector<glm::vec4> TraceTrail::recent_wake_sources(size_t count_limit, float age_limit) const
+{
+	std::vector<glm::vec4> wake_sources;
+	for (auto mark_iterator = marks.rbegin(); mark_iterator != marks.rend() && wake_sources.size() < count_limit; ++mark_iterator) {
+		if (mark_iterator->age_seconds > age_limit) break;
+		wake_sources.emplace_back(mark_iterator->local_position.x, mark_iterator->local_position.z, mark_iterator->age_seconds, mark_iterator->wake_strength);
+	}
+	return wake_sources;
 }
 
 void TraceTrail::apply_origin_shift(glm::vec3 origin_shift)
