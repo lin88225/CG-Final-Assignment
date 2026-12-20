@@ -9,6 +9,7 @@
 #include <cmath>
 
 namespace {
+
 const int ground_cells_per_side = 16;
 
 glm::mat4 make_placement_matrix(glm::vec3 position, float yaw_radians, float uniform_scale)
@@ -17,6 +18,7 @@ glm::mat4 make_placement_matrix(glm::vec3 position, float yaw_radians, float uni
 	placement_matrix = glm::rotate(placement_matrix, yaw_radians, glm::vec3(0.0f, 1.0f, 0.0f));
 	return glm::scale(placement_matrix, glm::vec3(uniform_scale));
 }
+
 }
 
 void WorldStreamer::begin_world(const WorldDefinition *world_definition, uint32_t visit_seed, PropCatalogue *prop_catalogue)
@@ -480,6 +482,9 @@ void WorldStreamer::upload_instances()
 	}
 }
 
+// Props at least this big, in metres of bounding radius, show in reflections at any distance
+const float far_trace_landmark_radius = 4.0f;
+
 void WorldStreamer::append_tracer_triangles(glm::vec3 centre, float radius, uint32_t ground_material_index, std::vector<TracerTriangle> &output_triangles) const
 {
 	if (!active_world) {
@@ -518,7 +523,9 @@ void WorldStreamer::append_tracer_triangles(glm::vec3 centre, float radius, uint
 			glm::vec3 placement_position = chunk_offset + placement.chunk_relative_position;
 			glm::vec2 placement_gap(placement_position.x - centre.x, placement_position.z - centre.z);
 			float scale_bound = glm::length(glm::vec3(placement.chunk_relative_matrix[0]));
-			if (glm::length(placement_gap) < radius + catalogue_prop.bounding_radius * scale_bound) {
+			// Landmarks (mesas, pillars, big trees) are traced anywhere in ring, small props only near player
+			bool is_landmark = catalogue_prop.bounding_radius * scale_bound > far_trace_landmark_radius;
+			if (is_landmark || glm::length(placement_gap) < radius + catalogue_prop.bounding_radius * scale_bound) {
 				// Tracer uses cheap stand in beyond ten metres, fog hides difference
 				int traced_prop_index = placement.prop_index;
 				if (catalogue_prop.distant_variant_index >= 0 && glm::length(placement_gap) > 10.0f) traced_prop_index = catalogue_prop.distant_variant_index;

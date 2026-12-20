@@ -55,6 +55,9 @@ private:
 	void denoise_into(std::vector<glm::vec3> &output_pixels) const;
 	bool find_closest_hit(const TracerRay &ray, float maximum_distance, RayHit &closest_hit) const;
 	bool is_occluded(const TracerRay &ray, float maximum_distance) const;
+	// Multiplier trail marks put on ground at a point, white where there are none
+	glm::vec3 trail_tint_at(glm::vec3 position, const TracerFrameSettings &frame_settings) const;
+	void build_trail_mark_grid(const TracerFrameSettings &frame_settings);
 
 	int finished_width = 0;
 	int finished_height = 0;
@@ -81,6 +84,8 @@ private:
 	bool reproject_this_frame = false;
 	std::vector<PrimarySurface> primary_surfaces;
 	std::vector<uint8_t> light_blocking_by_material;
+	// Trail marks sorted into 2 m cells, so a ground hit checks only marks nearby
+	std::unordered_map<int64_t, std::vector<uint32_t>> trail_mark_grid;
 	std::atomic<bool> denoise_enabled{ true };
 	std::atomic<bool> is_paused{ false };
 	int accumulated_sample_count = 0;

@@ -1,5 +1,7 @@
 #include "cpu_ray_tracer.h"
 
+#include <world/trail_mark_shape.h>
+
 #include <core/hash_noise.h>
 
 #include <algorithm>
@@ -211,12 +213,65 @@ bool CpuRayTracer::is_occluded(const TracerRay &ray, float maximum_distance) con
 	return dynamic_hierarchy.intersect_any(ray, maximum_distance, &light_blocking_by_material) || static_hierarchy.intersect_any(ray, maximum_distance, &light_blocking_by_material);
 }
 
+namespace {
+const float trail_grid_cell_size = 2.0f;
+
+int64_t trail_grid_key(int cell_x, int cell_z)
+{
+	return (static_cast<int64_t>(cell_x) << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(cell_z));
+}
+}
+
+void CpuRayTracer::build_trail_mark_grid(const TracerFrameSettings &frame_settings)
+{
+	trail_mark_grid.clear();
+	float reach = glm::length(trail_mark_half_size(frame_settings.trail_style));
+	for (uint32_t mark_index = 0; mark_index < frame_settings.trail_marks.size(); ++mark_index) {
+		const glm::vec4 &trail_mark = frame_settings.trail_marks[mark_index];
+		int first_x = static_cast<int>(std::floor((trail_mark.x - reach) / trail_grid_cell_size));
+		int last_x = static_cast<int>(std::floor((trail_mark.x + reach) / trail_grid_cell_size));
+		int first_z = static_cast<int>(std::floor((trail_mark.y - reach) / trail_grid_cell_size));
+		int last_z = static_cast<int>(std::floor((trail_mark.y + reach) / trail_grid_cell_size));
+		for (int cell_x = first_x; cell_x <= last_x; ++cell_x) {
+			for (int cell_z = first_z; cell_z <= last_z; ++cell_z) {
+				trail_mark_grid[trail_grid_key(cell_x, cell_z)].push_back(mark_index);
+			}
+		}
+	}
+}
+
+glm::vec3 CpuRayTracer::trail_tint_at(glm::vec3 position, const TracerFrameSettings &frame_settings) const
+{
+	auto found_cell = trail_mark_grid.find(trail_grid_key(static_cast<int>(std::floor(position.x / trail_grid_cell_size)), static_cast<int>(std::floor(position.z / trail_grid_cell_size))));
+	if (found_cell == trail_mark_grid.end()) return glm::vec3(1.0f);
+	glm::vec2 half_size = trail_mark_half_size(frame_settings.trail_style);
+	glm::vec3 tint(1.0f);
+	for (uint32_t mark_index : found_cell->second) {
+		const glm::vec4 &trail_mark = frame_settings.trail_marks[mark_index];
+		glm::vec2 offset(position.x - trail_mark.x, position.z - trail_mark.y);
+		// Into mark frame: undo its turn about y, then scale by its size
+		float cosine_yaw = std::cos(trail_mark.z), sine_yaw = std::sin(trail_mark.z);
+		glm::vec2 mark_uv((cosine_yaw * offset.x - sine_yaw * offset.y) / half_size.x, (sine_yaw * offset.x + cosine_yaw * offset.y) / half_size.y);
+		if (std::fabs(mark_uv.x) > 1.0f || std::fabs(mark_uv.y) > 1.0f) continue;
+		float strength = trail_mark_strength(frame_settings.trail_style, mark_uv, trail_mark.w);
+		// Marks multiply each other where they overlap, same as multiply blend on screen
+		if (strength > 0.003f) tint *= glm::mix(glm::vec3(1.0f), frame_settings.trail_colour, strength);
+	}
+	return tint;
+}
+
 glm::vec3 CpuRayTracer::trace_path(TracerRay ray, const TracerSceneSnapshot &scene_snapshot, uint32_t &random_state, int bounce_depth, PrimarySurface *primary_surface) const
 {
 	const TracerFrameSettings &frame_settings = scene_snapshot.frame_settings;
 	RayHit closest_hit;
 	bool found_hit = find_closest_hit(ray, 400.0f, closest_hit);
 	float skipped_distance = 0.0f;
+	for (int skip_count = 0; primary_surface && found_hit && closest_hit.triangle->material_index == frame_settings.particle_material_index && skip_count < 4; ++skip_count) {
+		skipped_distance += closest_hit.distance + 1e-3f;
+		ray = make_ray(ray.origin + ray.direction * (closest_hit.distance + 1e-3f), ray.direction);
+		closest_hit = RayHit();
+		found_hit = find_closest_hit(ray, 400.0f, closest_hit);
+	}
 
 	if (!found_hit) {
 		return sky_radiance(ray.direction, frame_settings);
@@ -326,6 +381,9 @@ glm::vec3 CpuRayTracer::trace_path(TracerRay ray, const TracerSceneSnapshot &sce
 		glm::vec3 reflected_colour = trace_path(make_ray(offset_origin, reflected_direction), scene_snapshot, random_state, bounce_depth + 1, nullptr);
 		surface_colour = glm::mix(surface_colour, reflected_colour, std::clamp(fresnel_term, 0.0f, 1.0f));
 	}
+
+	// Trail marks on ground, applied last like multiply pass on screen
+	if (hit_triangle.material_index == frame_settings.ground_material_index) surface_colour *= trail_tint_at(hit_position, frame_settings);
 
 	// Fog matches composite.frag for camera rays
 	if (primary_surface && frame_settings.fog_density > 0.0f) {
@@ -471,6 +529,7 @@ void CpuRayTracer::tracer_loop()
 			restart_now = true;
 		}
 		dynamic_hierarchy.build(active_snapshot->dynamic_triangles);
+		build_trail_mark_grid(active_snapshot->frame_settings);
 		light_blocking_by_material.clear();
 		for (const TracerMaterial &material : active_snapshot->materials) light_blocking_by_material.push_back(material.casts_shadow ? 1 : 0);
 

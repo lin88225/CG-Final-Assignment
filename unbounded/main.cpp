@@ -10,6 +10,7 @@
 #include <render/frame_pipeline.h>
 #include <render/text_overlay.h>
 #include <core/hash_noise.h>
+#include <world/weather_particles.h>
 #include <render/texture_library.h>
 #include <world/door_portal.h>
 #include <world/trace_trail.h>
@@ -61,6 +62,7 @@ struct ApplicationState {
 	float player_yaw = 0.0f;
 	float walk_blend = 0.0f;
 	float walk_animation_time = 0.0f;
+	uint32_t particle_material_index = 0;
 	float idle_animation_time = 0.0f;
 	// Idle fidgets: she stretches, scratches her head or cocks a hip after standing still a while
 	float seconds_standing_still = 0.0f;
@@ -159,6 +161,11 @@ void rebuild_tracer_materials()
 	application.tracer_materials.push_back(ground_material);
 	application.player_character.append_tracer_materials(application.tracer_materials);
 	// Weather particles last: flat lit colour like particles.frag, and they never block light
+	TracerMaterial particle_material;
+	particle_material.emissive_strength = 1.0f;
+	particle_material.casts_shadow = false;
+	application.particle_material_index = static_cast<uint32_t>(application.tracer_materials.size());
+	application.tracer_materials.push_back(particle_material);
 }
 
 void enter_world(int world_index)
@@ -434,6 +441,24 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 	uint32_t character_material_base = static_cast<uint32_t>(application.prop_catalogue.size() + 1);
 	application.player_character.append_tracer_triangles(character_model_matrix(), character_material_base, scene_snapshot->dynamic_triangles);
 	application.world_streamer.append_drifting_tracer_triangles(scene_snapshot->dynamic_triangles);
+	// Weather from same formula as particles.vert, as small quads facing camera, so reflections show falling snow and petals
+	const WorldDefinition &weather_world = current_world();
+	if (weather_world.particle_style != ParticleStyle::none && weather_world.particle_count > 0) {
+		glm::mat4 inverse_view = glm::inverse(view_matrix);
+		glm::vec3 camera_right(inverse_view[0]), camera_up(inverse_view[1]);
+		int particle_style = static_cast<int>(weather_world.particle_style);
+		std::vector<WeatherParticle> weather_particles = compute_weather_particles(particle_style, weather_world.particle_count,
+			application.follow_camera.eye_position, application.elapsed_seconds, weather_world.wind_direction);
+		glm::vec3 up_axis = particle_style == 1 ? glm::vec3(0.0f, 1.0f, 0.0f) : camera_up;
+		for (const WeatherParticle &particle : weather_particles) {
+			if (particle.fade < 0.3f) continue;
+			glm::vec3 across = camera_right * particle.half_size.x, upward = up_axis * particle.half_size.y;
+			glm::vec3 corner_a = particle.centre - across - upward, corner_b = particle.centre + across - upward;
+			glm::vec3 corner_c = particle.centre + across + upward, corner_d = particle.centre - across + upward;
+			scene_snapshot->dynamic_triangles.push_back(make_tracer_triangle(corner_a, corner_b, corner_c, glm::vec2(0.0f), glm::vec2(1.0f, 0.0f), glm::vec2(1.0f), weather_world.particle_colour, application.particle_material_index));
+			scene_snapshot->dynamic_triangles.push_back(make_tracer_triangle(corner_a, corner_c, corner_d, glm::vec2(0.0f), glm::vec2(1.0f), glm::vec2(0.0f, 1.0f), weather_world.particle_colour, application.particle_material_index));
+		}
+	}
 	for (const DoorPortal *door : { &application.exit_door, &application.entry_door }) {
 		if (!door->is_visible()) continue;
 		const char *door_part_names[3] = { "door_frame", "door_leaf", "door_light" };
@@ -479,7 +504,11 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 	frame_settings.water_horizon_enabled = world.ground_is_open_water;
 	frame_settings.water_albedo = world.ground_tint;
 	frame_settings.water_reflectivity = world.ground_mirror_reflectivity;
+	frame_settings.trail_marks = application.trace_trail.marks_for_tracer();
+	frame_settings.trail_style = static_cast<int>(application.trace_trail.trail_style());
+	frame_settings.trail_colour = application.trace_trail.colour();
 	frame_settings.ground_material_index = static_cast<uint32_t>(application.prop_catalogue.size());
+	frame_settings.particle_material_index = application.particle_material_index;
 	frame_settings.point_light_position = world.point_light_position;
 	frame_settings.point_light_colour = world.point_light_colour;
 	frame_settings.point_light_range = world.point_light_range;
