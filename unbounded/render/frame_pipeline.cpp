@@ -19,6 +19,7 @@
 #include <sstream>
 
 namespace {
+
 int incomplete_framebuffer_count = 0;
 
 // Locations looked up once per program and name, then kept, so per frame uniform calls skip a string search in driver
@@ -132,6 +133,7 @@ GLuint load_program(const char *vertex_file, const char *fragment_file)
 	}
 	return program_id;
 }
+
 }
 
 void FramePipeline::initialise(int new_internal_width, int new_internal_height)
@@ -407,6 +409,24 @@ int FramePipeline::incomplete_framebuffers()
 	return incomplete_framebuffer_count;
 }
 
+void FramePipeline::end_profiled_pass(const char *pass_name)
+{
+	if (!profiling_enabled) return;
+	// Waiting for GPU makes each pass's time its own, only done when profiling since it stalls pipeline
+	glFinish();
+	auto now_time = std::chrono::steady_clock::now();
+	pass_total_milliseconds[pass_name] += std::chrono::duration<double, std::milli>(now_time - profile_mark_time).count();
+	profile_mark_time = now_time;
+}
+
+void FramePipeline::print_pass_profile(int frame_count) const
+{
+	std::cout << "Average milliseconds per pass over " << frame_count << " frames" << std::endl;
+	for (const auto &pass_entry : pass_total_milliseconds) {
+		std::cout << "  " << pass_entry.first << ": " << pass_entry.second / std::max(frame_count, 1) << std::endl;
+	}
+}
+
 void FramePipeline::render_shadow_cascade(const FrameInputs &frame_inputs, GLuint target_framebuffer, const glm::mat4 &cascade_view_projection, const glm::vec3 &raster_wind, bool include_character)
 {
 	glBindFramebuffer(GL_FRAMEBUFFER, target_framebuffer);
@@ -428,6 +448,8 @@ void FramePipeline::render_shadow_cascade(const FrameInputs &frame_inputs, GLuin
 
 void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, int window_height)
 {
+	profile_mark_time = std::chrono::steady_clock::now();
+	if (profiling_enabled) glFinish();
 	const WorldDefinition &world = *frame_inputs.world;
 	// Tracer has no plant sway and no vertex snap, so both settle while traced image is blended in and two images line up
 	bool traced_image_shown = frame_inputs.traced_texture && frame_inputs.traced_blend_weight > 0.0f;
@@ -448,6 +470,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		render_shadow_cascade(frame_inputs, far_shadow_framebuffer, far_light_view_projection, raster_wind, false);
 	}
 
+	end_profiled_pass("shadow map");
 	// Pass 2: scene into three targets at internal resolution
 	glBindFramebuffer(GL_FRAMEBUFFER, scene_framebuffer);
 	glViewport(0, 0, internal_width, internal_height);
@@ -515,6 +538,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, depth_copy_framebuffer);
 	glBlitFramebuffer(0, 0, internal_width, internal_height, 0, 0, internal_width, internal_height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
 
+	end_profiled_pass("scene");
 	// Pass 3: SSAO and its blur
 	glDisable(GL_DEPTH_TEST);
 	glDepthMask(GL_FALSE);
@@ -534,6 +558,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	bind_texture_unit(ssao_blur_program, "occlusion_texture", 0, occlusion_texture);
 	draw_fullscreen();
 
+	end_profiled_pass("ssao");
 	// Pass 4: combine direct, ambient times occlusion, then fog
 	glBindFramebuffer(GL_FRAMEBUFFER, combined_framebuffer);
 	glUseProgram(composite_program);
@@ -548,6 +573,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	set_uniform(composite_program, "ambient_occlusion_strength", 1.6f);
 	draw_fullscreen();
 
+	end_profiled_pass("composite");
 	// Pass 4b: clear standing water over flooded floors, reads colour copy made here and depth copy made after scene pass
 	if (world.standing_water_depth > 0.0f) {
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, combined_framebuffer);
@@ -586,6 +612,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		glDisable(GL_DEPTH_TEST);
 	}
 
+	end_profiled_pass("standing water");
 	// Pass 4c: glass props, reading a fresh copy of frame so they show water and everything else behind them
 	bool any_glass_in_view = false;
 	for (int prop_index : frame_inputs.streamer->props_in_use()) {
@@ -617,6 +644,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		}
 		glDisable(GL_DEPTH_TEST);
 	}
+	end_profiled_pass("glass");
 	// Pass 5: ray traced frame blended over raster frame
 	if (frame_inputs.traced_texture && frame_inputs.traced_blend_weight > 0.0f) {
 		glEnable(GL_BLEND);
@@ -628,6 +656,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		glDisable(GL_BLEND);
 	}
 
+	end_profiled_pass("traced blend");
 	// Pass 5b: character snapped to coarse pixel grid, then copied back into combined frame
 	if (frame_inputs.toggles.character_pixel_block > 1 && frame_inputs.character) {
 		// Only pixels round character can change, so pass runs in her screen rectangle alone
@@ -669,6 +698,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		}
 	}
 
+	end_profiled_pass("character pixel edge");
 	// Pass 6: trail marks multiply frame, then weather particles, both depth tested without writing
 	glEnable(GL_DEPTH_TEST);
 	glDepthFunc(GL_LEQUAL);
@@ -702,6 +732,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	glDepthFunc(GL_LESS);
 	glDisable(GL_DEPTH_TEST);
 
+	end_profiled_pass("trail and particles");
 	// Pass 7: bloom at half resolution
 	glViewport(0, 0, internal_width / 2, internal_height / 2);
 	glBindFramebuffer(GL_FRAMEBUFFER, bloom_framebuffers[0]);
@@ -721,6 +752,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		}
 	}
 
+	end_profiled_pass("bloom");
 	// Pass 8: tone map and PS1 output at window size
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glViewport(0, 0, window_width, window_height);
@@ -745,6 +777,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	set_uniform(final_output_program, "fade_amount", frame_inputs.fade_amount);
 	set_uniform(final_output_program, "debug_view", frame_inputs.toggles.debug_view);
 	draw_fullscreen();
+	end_profiled_pass("output");
 	glActiveTexture(GL_TEXTURE0);
 	last_light_view_projection = light_view_projection;
 }

@@ -35,6 +35,7 @@
 #include <vector>
 
 namespace {
+
 // Window and low internal resolution for PS1 look
 int window_width = 1024;
 int window_height = 768;
@@ -166,6 +167,35 @@ struct ApplicationState {
 	int capture_settle_counter = 0;
 };
 
+// Benchmark: each world twice, once raster only while walking, once with tracing on while standing
+struct BenchmarkResult {
+	std::string world_name;
+	float raster_only_frames_per_second = 0.0f;
+	float raster_with_tracing_frames_per_second = 0.0f;
+	float traced_frames_per_second = 0.0f;
+};
+
+struct BenchmarkState {
+	bool enabled = false;
+	float phase_seconds = 6.0f;
+	// Frames in first part of each phase are skipped while chunks stream in and tracer warms up
+	float warm_up_seconds = 1.5f;
+	// Profile mode times each render pass per world instead of checking targets
+	bool profile_passes = false;
+	// Vsync on gives frame rates as a player sees them, off shows what machine could reach
+	bool vsync_enabled = false;
+	int world_index = -1;
+	int phase_index = 0;
+	float phase_timer = 0.0f;
+	int measured_frame_count = 0;
+	float measured_seconds = 0.0f;
+	std::vector<BenchmarkResult> results;
+};
+
+// Requirement thresholds from brief
+const float required_raster_frames_per_second = 15.0f;
+const float required_traced_frames_per_second = 1.0f;
+
 // Render self test: draws every world with and without tracing and checks what reached screen
 struct SelfTestState {
 	bool enabled = false;
@@ -175,6 +205,7 @@ struct SelfTestState {
 };
 
 ApplicationState application;
+BenchmarkState benchmark;
 SelfTestState self_test;
 
 void key_callback(GLFWwindow *window, int key, int scancode, int action, int mode);
@@ -326,7 +357,7 @@ void update_player(float delta_seconds)
 	bool player_is_still = std::fabs(forward_input) < 0.01f && application.player_yaw == application.player_yaw_last_frame;
 	application.player_yaw_last_frame = application.player_yaw;
 	if (!player_is_still && fidget_character.is_fidgeting()) fidget_character.stop_idle_fidget();
-	bool fidgets_allowed = !application.capture_mode && !self_test.enabled && application.transition_phase == TransitionPhase::none;
+	bool fidgets_allowed = !application.capture_mode && !benchmark.enabled && !self_test.enabled && application.transition_phase == TransitionPhase::none;
 	// Counting starts only once walk has fully blended away
 	if (!player_is_still || application.walk_blend > 0.05f || fidget_character.is_fidgeting() || fidget_character.is_playing_one_shot() || !fidgets_allowed) {
 		application.seconds_standing_still = 0.0f;
@@ -657,6 +688,85 @@ void draw_overlay_text(int framebuffer_width, int framebuffer_height)
 	text_overlay.draw(framebuffer_width, framebuffer_height, glm::vec4(1.0f, 0.95f, 0.85f, 1.0f));
 }
 
+void finish_benchmark()
+{
+	std::ostringstream table_text;
+	table_text << std::fixed << std::setprecision(1);
+	table_text << "\nBenchmark, " << benchmark.phase_seconds << " s per phase\n";
+	table_text << "world, raster only fps, raster with tracing fps, traced fps, result\n";
+	bool every_world_passes = true;
+	std::ofstream csv_file("benchmark_results.csv");
+	csv_file << "world,raster_only_fps,raster_with_tracing_fps,traced_fps,passes\n";
+	for (const BenchmarkResult &result : benchmark.results) {
+		bool world_passes = result.raster_only_frames_per_second >= required_raster_frames_per_second
+			&& result.raster_with_tracing_frames_per_second >= required_raster_frames_per_second
+			&& result.traced_frames_per_second >= required_traced_frames_per_second;
+		every_world_passes = every_world_passes && world_passes;
+		table_text << result.world_name << ", " << result.raster_only_frames_per_second << ", " << result.raster_with_tracing_frames_per_second
+			<< ", " << result.traced_frames_per_second << ", " << (world_passes ? "PASS" : "FAIL") << "\n";
+		csv_file << result.world_name << "," << result.raster_only_frames_per_second << "," << result.raster_with_tracing_frames_per_second
+			<< "," << result.traced_frames_per_second << "," << (world_passes ? 1 : 0) << "\n";
+	}
+	table_text << (every_world_passes ? "All worlds reach " : "Some worlds miss ") << required_raster_frames_per_second
+		<< " fps raster and " << required_traced_frames_per_second << " fps traced\n";
+	std::cout << table_text.str() << "Saved benchmark_results.csv" << std::endl;
+	glfwSetWindowShouldClose(application.window, GL_TRUE);
+	application.benchmark_exit_code = every_world_passes ? 0 : 1;
+}
+
+// Uses real frame time, so numbers show what this machine manages
+void run_benchmark_step(float real_delta_seconds)
+{
+	if (benchmark.world_index < 0 || benchmark.phase_timer >= benchmark.phase_seconds) {
+		if (benchmark.world_index >= 0) {
+			float measured_rate = benchmark.measured_frame_count / std::max(benchmark.measured_seconds, 1e-3f);
+			BenchmarkResult &result = benchmark.results.back();
+			if (benchmark.phase_index == 0) {
+				result.raster_only_frames_per_second = measured_rate;
+				if (benchmark.profile_passes) {
+					std::cout << current_world().world_name << ", " << measured_rate << " fps with glFinish after every pass" << std::endl;
+					application.frame_pipeline.print_pass_profile(benchmark.measured_frame_count);
+					application.frame_pipeline.pass_total_milliseconds.clear();
+					// Profiling skips traced phase, it only looks at raster passes
+					benchmark.phase_index++;
+				}
+			} else {
+				result.raster_with_tracing_frames_per_second = measured_rate;
+				result.traced_frames_per_second = application.ray_tracer.traced_frames_per_second();
+			}
+			benchmark.phase_index++;
+		}
+		if (benchmark.world_index < 0 || benchmark.phase_index > 1) {
+			benchmark.world_index++;
+			benchmark.phase_index = 0;
+			if (benchmark.world_index >= static_cast<int>(application.world_sequence.size())) {
+				finish_benchmark();
+				return;
+			}
+			enter_world(benchmark.world_index);
+			application.transition_phase = TransitionPhase::none;
+			benchmark.results.push_back({ current_world().world_name });
+			std::cout << "Benchmarking " << current_world().world_name << std::endl;
+		}
+		application.tracing_enabled = benchmark.phase_index == 1;
+		application.last_submitted_view_projection = glm::mat4(0.0f);
+		benchmark.phase_timer = 0.0f;
+		benchmark.measured_frame_count = 0;
+		benchmark.measured_seconds = 0.0f;
+	}
+	// Walk outdoors, turn on spot in house so player never leaves through door
+	bool walking_phase = benchmark.phase_index == 0;
+	application.scripted_forward_input = walking_phase && current_world().is_infinite ? 1.0f : 0.0f;
+	application.scripted_turn_input = walking_phase ? 0.25f : 0.0f;
+	benchmark.phase_timer += real_delta_seconds;
+	application.frame_pipeline.profiling_enabled = benchmark.profile_passes && benchmark.phase_timer > benchmark.warm_up_seconds;
+	if (!application.frame_pipeline.profiling_enabled) application.frame_pipeline.pass_total_milliseconds.clear();
+	if (benchmark.phase_timer > benchmark.warm_up_seconds) {
+		benchmark.measured_frame_count++;
+		benchmark.measured_seconds += real_delta_seconds;
+	}
+}
+
 void self_test_check(bool condition, const std::string &description)
 {
 	if (!condition) {
@@ -889,6 +999,7 @@ void run_capture_step(float delta_seconds, bool frame_rendered)
 		application.capture_settle_counter = 0;
 	}
 }
+
 }
 
 int main(int argument_count, char **argument_values)
@@ -902,7 +1013,21 @@ int main(int argument_count, char **argument_values)
 		if (argument_text == "capture_only" && argument_index + 1 < argument_count) {
 			application.capture_name_prefix = argument_values[++argument_index];
 		}
+		if (argument_text == "vsync") benchmark.vsync_enabled = true;
 		if (argument_text == "selftest") self_test.enabled = true;
+		if (argument_text == "profile") {
+			benchmark.enabled = true;
+			benchmark.profile_passes = true;
+			if (argument_index + 1 < argument_count && std::atof(argument_values[argument_index + 1]) > 0.0) {
+				benchmark.phase_seconds = static_cast<float>(std::atof(argument_values[++argument_index]));
+			}
+		}
+		if (argument_text == "benchmark") {
+			benchmark.enabled = true;
+			if (argument_index + 1 < argument_count && std::atof(argument_values[argument_index + 1]) > 0.0) {
+				benchmark.phase_seconds = static_cast<float>(std::atof(argument_values[++argument_index]));
+			}
+		}
 		if (argument_text == "capture_character" && argument_index + 1 < argument_count) {
 			application.capture_mode = true;
 			application.capture_character_only = true;
@@ -926,7 +1051,7 @@ int main(int argument_count, char **argument_values)
 	}
 	glfwMakeContextCurrent(application.window);
 	// No vsync when measuring, so frame rate is not capped at screen refresh
-	glfwSwapInterval(application.capture_mode ? 0 : 1);
+	glfwSwapInterval(application.capture_mode || (benchmark.enabled && !benchmark.vsync_enabled) ? 0 : 1);
 	glfwSetKeyCallback(application.window, key_callback);
 	glfwSetScrollCallback(application.window, scroll_callback);
 	glfwSetMouseButtonCallback(application.window, mouse_button_callback);
@@ -944,7 +1069,7 @@ int main(int argument_count, char **argument_values)
 	application.dialogue_bubble.initialise();
 	application.dialogue_director.set_script(build_dialogue_script());
 	// Scripted runs stay silent, they are for pictures and timing
-	if (!application.capture_mode && !self_test.enabled) {
+	if (!application.capture_mode && !benchmark.enabled && !self_test.enabled) {
 		application.footstep_player.initialise();
 		application.controls_card_open = true;
 	}
@@ -1000,6 +1125,7 @@ int main(int argument_count, char **argument_values)
 		}
 
 		if (application.capture_mode) run_capture_step(delta_seconds, true);
+		if (benchmark.enabled) run_benchmark_step(real_delta_seconds);
 
 		float fade_amount = update_transition(delta_seconds);
 		update_player(delta_seconds);
@@ -1117,6 +1243,7 @@ int main(int argument_count, char **argument_values)
 }
 
 namespace {
+
 void key_callback(GLFWwindow *window, int key, int, int action, int)
 {
 	if (action != GLFW_PRESS) return;
@@ -1212,4 +1339,5 @@ void cursor_callback(GLFWwindow *, double cursor_x, double cursor_y)
 	application.last_cursor_x = cursor_x;
 	application.last_cursor_y = cursor_y;
 }
+
 }
