@@ -22,6 +22,8 @@ public:
 	float orbit_yaw = 0.0f;
 	float orbit_pitch = 0.2f;
 	float orbit_distance = 3.6f;
+	// How fast camera swings round behind character, per second
+	float turn_follow_rate = 2.5f;
 
 private:
 	glm::vec3 desired_eye(glm::vec3 target_position) const;

@@ -32,7 +32,7 @@ void ThirdPersonCamera::update(glm::vec3 target_position, float target_yaw, floa
 	if (follow_turns) {
 		// Ease orbit yaw toward character yaw along shortest way round
 		float yaw_gap = std::remainder(target_yaw - orbit_yaw, 6.2831853f);
-		orbit_yaw += yaw_gap * std::min(1.0f, delta_seconds * 2.5f);
+		orbit_yaw += yaw_gap * std::min(1.0f, delta_seconds * turn_follow_rate);
 	}
 	glm::vec3 target_focus = target_position + glm::vec3(0.0f, focus_height_above_feet, 0.0f);
 	float follow_rate = std::min(1.0f, delta_seconds * 8.0f);

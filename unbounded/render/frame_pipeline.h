@@ -22,7 +22,7 @@ struct RenderToggles {
 	bool ps1_effects_enabled = true;
 	int debug_view = 0;
 	// Character drawn on a grid this many internal pixels wide, one switches it off
-	int character_pixel_block = 2;
+	int character_pixel_block = 1;
 };
 
 // Everything one frame needs, gathered by main loop
@@ -45,6 +45,8 @@ struct FrameInputs {
 	glm::vec2 water_world_offset = glm::vec2(0.0f);
 	// Height of standing water surface in local coordinates, set when world has standing water
 	float standing_water_level = 0.0f;
+	// Footsteps that flatten flowers, local x and z, empty in other worlds
+	std::vector<glm::vec2> bend_marks;
 	float time_seconds = 0.0f;
 	GLuint traced_texture = 0;
 	float traced_blend_weight = 0.0f;
@@ -66,8 +68,8 @@ public:
 	void release();
 
 	GpuMesh &trail_mark_mesh() { return trail_marks; }
-	int internal_width = 480;
-	int internal_height = 360;
+	int internal_width = 640;
+	int internal_height = 480;
 
 private:
 	void end_profiled_pass(const char *pass_name);

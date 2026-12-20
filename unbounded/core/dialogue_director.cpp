@@ -54,7 +54,8 @@ void DialogueDirector::on_enter_world(const std::string &world_name, bool is_rep
 	door_line_said = false;
 	seconds_standing_still = 0.0f;
 	seconds_until_idle_hint_allowed = 0.0f;
-	landmark_line_said.assign(active_script ? active_script->landmark_lines.size() : 0, false);
+	// Spot hints are for first visit only
+	landmark_line_said.assign(active_script ? active_script->landmark_lines.size() : 0, is_repeat_visit);
 	if (!active_script) return;
 	const std::vector<std::string> &arrival_lines = is_repeat_visit && !active_script->repeat_arrival_lines.empty()
 		? active_script->repeat_arrival_lines : active_script->arrival_lines;

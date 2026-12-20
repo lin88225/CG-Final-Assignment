@@ -11,12 +11,11 @@ inline ControlsCardContent build_controls_card_content()
 	card_content.title = "Before you go";
 	card_content.left_column_heading = "Walking";
 	card_content.left_column_rows = {
-		"W or Up: walk",
-		"S or Down: step back",
-		"A D or arrows: turn",
+		"W or Up: walk ahead",
+		"S or Down: walk back",
+		"A D or arrows: sideways",
 		"Shift: run",
-		"Right drag: turn",
-		"Left drag: look round",
+		"Drag: look round",
 		"Both buttons: walk",
 		"Middle button: back",
 		"Wheel: zoom",

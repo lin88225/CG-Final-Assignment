@@ -17,6 +17,8 @@ std::vector<WorldDialogue> build_dialogue_script()
 		"That door wasn't there this morning.",
 		"(W, A, S and D to walk. Drag the mouse to look. E for the next line.)",
 	};
+	house_dialogue.repeat_arrival_lines = { "My room again. The PC's still on.", "I think that's the last door." };
+	house_dialogue.idle_line_before_door = "I'm staying in for the rest of tonight.";
 	house_dialogue.idle_line_with_door = "The door's by the desk. I could just walk through it.";
 	// PC sits on desk in back left corner of room
 	house_dialogue.landmark_lines = {

@@ -1,3 +1,4 @@
+#include "flower_flattening.h"
 #include "world_streamer.h"
 
 #include <core/hash_noise.h>
@@ -485,7 +486,7 @@ void WorldStreamer::upload_instances()
 // Props at least this big, in metres of bounding radius, show in reflections at any distance
 const float far_trace_landmark_radius = 4.0f;
 
-void WorldStreamer::append_tracer_triangles(glm::vec3 centre, float radius, uint32_t ground_material_index, std::vector<TracerTriangle> &output_triangles) const
+void WorldStreamer::append_tracer_triangles(glm::vec3 centre, float radius, uint32_t ground_material_index, std::vector<TracerTriangle> &output_triangles, const std::vector<glm::vec2> &bend_marks) const
 {
 	if (!active_world) {
 		return;
@@ -496,10 +497,14 @@ void WorldStreamer::append_tracer_triangles(glm::vec3 centre, float radius, uint
 			const MeshVertex &vertex_b = mesh_data.vertices[mesh_data.indices[index_offset + 1]];
 			const MeshVertex &vertex_c = mesh_data.vertices[mesh_data.indices[index_offset + 2]];
 			glm::vec3 albedo_tint = instance_tint * (vertex_a.colour + vertex_b.colour + vertex_c.colour) * (1.0f / 3.0f);
-			output_triangles.push_back(make_tracer_triangle(
+			glm::vec3 corners[3] = {
 				glm::vec3(model_matrix * glm::vec4(vertex_a.position, 1.0f)),
 				glm::vec3(model_matrix * glm::vec4(vertex_b.position, 1.0f)),
-				glm::vec3(model_matrix * glm::vec4(vertex_c.position, 1.0f)),
+				glm::vec3(model_matrix * glm::vec4(vertex_c.position, 1.0f)) };
+			if (!bend_marks.empty() && catalogue->at(material_index < catalogue->size() ? material_index : 0).material.wind_sway > 0.1f && material_index < catalogue->size()) {
+				for (glm::vec3 &corner : corners) corner = flatten_plant_vertex(corner, model_matrix[3].y, bend_marks);
+			}
+			output_triangles.push_back(make_tracer_triangle(corners[0], corners[1], corners[2],
 				vertex_a.texture_coordinate, vertex_b.texture_coordinate, vertex_c.texture_coordinate,
 				albedo_tint, material_index));
 		}

@@ -386,7 +386,7 @@ WorldDefinition make_snow_forest_world()
 	snow_world.sky_zenith_colour = glm::vec3(0.03f, 0.05f, 0.12f);
 	snow_world.sky_horizon_colour = glm::vec3(0.13f, 0.18f, 0.32f);
 	snow_world.fog_colour = glm::vec3(0.13f, 0.18f, 0.31f);
-	snow_world.fog_density = 0.055f;
+	snow_world.fog_density = 0.069f;
 	snow_world.key_light_direction = glm::normalize(glm::vec3(-0.35f, 0.8f, 0.45f));
 	snow_world.key_light_colour = glm::vec3(0.4f, 0.48f, 0.75f);
 	snow_world.celestial_direction = glm::normalize(glm::vec3(-0.35f, 0.5f, -0.8f));
@@ -647,13 +647,6 @@ WorldDefinition make_sky_mirror_world()
 		// Glass ball outside opening
 		glm::vec4(1.95f, -7.45f, 3.25f, -6.15f),
 	};
-
-	ScatterRule frame_rule;
-	frame_rule.prop_name = "empty_door_frame";
-	frame_rule.count_per_chunk = 0.22f;
-	frame_rule.minimum_scale = 0.9f;
-	frame_rule.maximum_scale = 1.3f;
-	sky_world.scatter_rules.push_back(frame_rule);
 
 	// Glass balls resting half in water, they bend sky and sea seen through them
 	ScatterRule orb_rule;

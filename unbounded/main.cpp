@@ -17,6 +17,7 @@
 #include <world/weather_particles.h>
 #include <render/texture_library.h>
 #include <world/door_portal.h>
+#include <world/flower_flattening.h>
 #include <world/trace_trail.h>
 #include <world/world_definitions.h>
 #include <world/world_streamer.h>
@@ -39,8 +40,8 @@ namespace {
 // Window and low internal resolution for PS1 look
 int window_width = 1024;
 int window_height = 768;
-const int internal_width = 480;
-const int internal_height = 360;
+const int internal_width = 640;
+const int internal_height = 480;
 const float field_of_view_degrees = 60.0f;
 
 enum class TransitionPhase { none, fading_out, fading_in };
@@ -145,6 +146,8 @@ struct ApplicationState {
 	uint64_t gathered_streamer_version = 0;
 	uint64_t tracer_static_version = 0;
 	glm::vec3 gather_centre = glm::vec3(1e9f);
+	// Distance walked when tracer last took flower shapes
+	float gathered_distance_walked = 0.0f;
 	std::vector<TracerMaterial> tracer_materials;
 	glm::mat4 last_submitted_view_projection = glm::mat4(0.0f);
 	float smoothed_blend_weight = 0.0f;
@@ -216,6 +219,12 @@ void cursor_callback(GLFWwindow *window, double cursor_x, double cursor_y);
 const WorldDefinition &current_world()
 {
 	return application.world_sequence[application.current_world_index];
+}
+
+// House reached again after last world, walk is over
+bool is_back_home()
+{
+	return application.current_world_index == 0 && application.world_visit_count > application.world_sequence.size();
 }
 
 glm::vec3 forward_from_yaw(float yaw_radians)
@@ -294,6 +303,11 @@ void enter_world(int world_index)
 	rebuild_tracer_materials();
 	application.gather_centre = glm::vec3(1e9f);
 	application.tracer_waiting_for_snapshot = true;
+	// Traced picture of last world must not blend into this one
+	application.traced_samples_per_pixel = 0;
+	application.traced_texture_width = 0;
+	application.traced_texture_height = 0;
+	application.smoothed_blend_weight = 0.0f;
 	// Sequence has looped once visits outnumber worlds
 	application.dialogue_director.on_enter_world(world.world_name, application.world_visit_count > application.world_sequence.size());
 	std::cout << "Entered world " << world.world_name << std::endl;
@@ -301,11 +315,9 @@ void enter_world(int world_index)
 
 void advance_to_next_world()
 {
-	// After last world sequence loops back to first outdoor world with a new seed, so walk never ends
-	int next_world_index = application.current_world_index + 1;
-	if (next_world_index >= static_cast<int>(application.world_sequence.size())) {
-		next_world_index = 1;
-	}
+	if (is_back_home()) return;
+	// Last door leads back to bedroom
+	int next_world_index = (application.current_world_index + 1) % static_cast<int>(application.world_sequence.size());
 	enter_world(next_world_index);
 }
 
@@ -340,16 +352,29 @@ void update_player(float delta_seconds)
 	float forward_input = application.scripted_forward_input;
 	float turn_input = application.scripted_turn_input;
 	bool is_running = false;
+	// Keys are read relative to camera, W away from it and D to right of screen
+	float key_forward = 0.0f, key_side = 0.0f;
 	if (!application.capture_mode && !application.controls_card_open && application.transition_phase == TransitionPhase::none) {
-		if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) forward_input += 1.0f;
-		if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS) forward_input -= 1.0f;
-		if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) turn_input += 1.0f;
-		if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) turn_input -= 1.0f;
+		if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) key_forward += 1.0f;
+		if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS) key_forward -= 1.0f;
+		if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) key_side += 1.0f;
+		if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) key_side -= 1.0f;
 		is_running = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
-		if (application.left_button_held && application.right_button_held) forward_input += 1.0f;
-		if (application.middle_button_held) forward_input -= 1.0f;
-		forward_input = std::clamp(forward_input, -1.0f, 1.0f);
+		if (application.left_button_held && application.right_button_held) key_forward += 1.0f;
+		if (application.middle_button_held) key_forward -= 1.0f;
+		key_forward = std::clamp(key_forward, -1.0f, 1.0f);
 	}
+	if (key_forward != 0.0f || key_side != 0.0f) {
+		float camera_yaw = application.follow_camera.orbit_yaw;
+		glm::vec3 camera_right(std::cos(camera_yaw), 0.0f, -std::sin(camera_yaw));
+		glm::vec3 wanted_direction = forward_from_yaw(camera_yaw) * key_forward + camera_right * key_side;
+		float wanted_yaw = std::atan2(-wanted_direction.x, -wanted_direction.z);
+		application.player_yaw += std::remainder(wanted_yaw - application.player_yaw, 6.2831853f) * std::min(1.0f, delta_seconds * 12.0f);
+		forward_input = 1.0f;
+	}
+	// Camera swings behind her slowly when steered, holds still when she walks toward it
+	bool keys_held = key_forward != 0.0f || key_side != 0.0f;
+	application.follow_camera.turn_follow_rate = keys_held ? (key_forward < 0.0f ? 0.0f : 0.9f) : (forward_input != 0.0f || turn_input != 0.0f ? 2.5f : 0.0f);
 
 	application.player_yaw += turn_input * 2.2f * delta_seconds;
 	SkinnedCharacter &fidget_character = application.player_character;
@@ -466,7 +491,8 @@ void update_doors(float delta_seconds)
 
 	application.entry_door.update(delta_seconds, application.player_position);
 	DoorState state_before_update = application.exit_door.state;
-	bool passed_through = application.exit_door.update(delta_seconds, application.player_position);
+	// Bedroom door stays shut once walk is over
+	bool passed_through = !is_back_home() && application.exit_door.update(delta_seconds, application.player_position);
 	// Character pushes door as it starts to swing, if model has a push clip
 	if (state_before_update == DoorState::closed && application.exit_door.state == DoorState::opening) {
 		application.player_character.play_one_shot("push");
@@ -508,6 +534,17 @@ float update_transition(float delta_seconds)
 	return 0.0f;
 }
 
+// Newest footsteps in flower field, empty elsewhere
+std::vector<glm::vec2> current_bend_marks()
+{
+	std::vector<glm::vec2> bend_marks;
+	if (application.trace_trail.trail_style() != TrailStyle::crushed_path) return bend_marks;
+	std::vector<glm::vec4> marks = application.trace_trail.marks_for_tracer();
+	size_t first_index = marks.size() > maximum_bend_mark_count ? marks.size() - maximum_bend_mark_count : 0;
+	for (size_t mark_index = first_index; mark_index < marks.size(); ++mark_index) bend_marks.emplace_back(marks[mark_index].x, marks[mark_index].y);
+	return bend_marks;
+}
+
 void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_matrix)
 {
 	application.ray_tracer.set_paused(!application.tracing_enabled);
@@ -538,7 +575,10 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 		glm::vec4 column_gap = view_projection[column_index] - application.last_submitted_view_projection[column_index];
 		camera_moved = glm::dot(column_gap, column_gap) > 1e-8f;
 	}
-	if (!application.tracer_waiting_for_snapshot && !camera_moved) {
+	// Traced flowers are rebuilt once she stops, so flattened path matches raster
+	bool path_is_stale = application.trace_trail.trail_style() == TrailStyle::crushed_path && application.walk_blend < 0.05f
+		&& application.trace_trail.total_distance_walked != application.gathered_distance_walked;
+	if (!application.tracer_waiting_for_snapshot && !camera_moved && !path_is_stale) {
 		return;
 	}
 
@@ -546,10 +586,11 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 	const float gather_radius = current_world().tracer_gather_radius;
 	glm::vec3 gather_gap = application.player_position - application.gather_centre;
 	gather_gap.y = 0.0f;
-	if (application.world_streamer.geometry_version() != application.gathered_streamer_version || glm::length(gather_gap) > 7.0f) {
+	if (application.world_streamer.geometry_version() != application.gathered_streamer_version || glm::length(gather_gap) > 7.0f || path_is_stale) {
 		auto static_triangles = std::make_shared<std::vector<TracerTriangle>>();
 		application.world_streamer.append_tracer_triangles(application.player_position, gather_radius,
-			static_cast<uint32_t>(application.prop_catalogue.size()), *static_triangles);
+			static_cast<uint32_t>(application.prop_catalogue.size()), *static_triangles, current_bend_marks());
+		application.gathered_distance_walked = application.trace_trail.total_distance_walked;
 		application.gathered_static_triangles = static_triangles;
 		application.gathered_streamer_version = application.world_streamer.geometry_version();
 		application.gather_centre = application.player_position;
@@ -1139,7 +1180,7 @@ int main(int argument_count, char **argument_values)
 		DialogueSituation dialogue_situation;
 		dialogue_situation.player_position = application.player_position;
 		dialogue_situation.player_is_moving = application.walk_blend > 0.3f;
-		dialogue_situation.exit_door_visible = application.exit_door.is_visible();
+		dialogue_situation.exit_door_visible = application.exit_door.is_visible() && !is_back_home();
 		dialogue_situation.exit_door_rising = current_world().is_infinite && application.previous_exit_door_state == DoorState::hidden && application.exit_door.state == DoorState::rising;
 		dialogue_situation.walked_distance = application.trace_trail.total_distance_walked;
 		dialogue_situation.transition_running = application.transition_phase != TransitionPhase::none;
@@ -1179,10 +1220,14 @@ int main(int argument_count, char **argument_values)
 			frame_inputs.water_world_offset = water_world_offset();
 		}
 		frame_inputs.standing_water_level = application.standing_water_level;
+		frame_inputs.bend_marks = current_bend_marks();
 		frame_inputs.traced_texture = application.tracing_enabled && application.traced_texture_width > 0 ? application.traced_texture : 0;
 		// Weight rises as samples pile up, so noisy first samples barely show while moving
 		// Eased over about half a second so image does not pump when walking starts or stops
 		float target_blend_weight = application.trace_blend_strength * std::min(1.0f, application.traced_samples_per_pixel / 6.0f);
+		// Traced image is grainy while anything moves, so it only shows once she stands still and camera rests
+		bool view_is_moving = !application.capture_mode && (application.walk_blend > 0.05f || application.seconds_since_orbit_input < 0.4f);
+		if (view_is_moving) target_blend_weight = 0.0f;
 		application.smoothed_blend_weight += (target_blend_weight - application.smoothed_blend_weight) * std::min(1.0f, delta_seconds * 4.0f);
 		frame_inputs.traced_blend_weight = application.tracing_enabled ? application.smoothed_blend_weight : 0.0f;
 		frame_inputs.fade_colour = glm::vec3(1.0f, 0.98f, 0.95f);
@@ -1291,7 +1336,7 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	case GLFW_KEY_P: application.render_toggles.ps1_effects_enabled = !application.render_toggles.ps1_effects_enabled; break;
 	case GLFW_KEY_V: application.render_toggles.debug_view = (application.render_toggles.debug_view + 1) % 4; break;
 	case GLFW_KEY_N:
-		if (application.transition_phase == TransitionPhase::none) {
+		if (application.transition_phase == TransitionPhase::none && !is_back_home()) {
 			application.transition_phase = TransitionPhase::fading_out;
 			application.transition_timer = 0.0f;
 		}
@@ -1326,15 +1371,9 @@ void cursor_callback(GLFWwindow *, double cursor_x, double cursor_y)
 	if (application.mouse_dragging) {
 		float delta_x = static_cast<float>(cursor_x - application.last_cursor_x);
 		float delta_y = static_cast<float>(cursor_y - application.last_cursor_y);
-		if (application.right_button_held) {
-			// Right drag turns character left and right, camera swings round behind her
-			application.player_yaw -= delta_x * 0.006f;
-			application.follow_camera.add_orbit_input(-delta_x * 0.006f, delta_y * 0.005f);
-		} else {
-			// Left drag only orbits camera to look around
-			application.follow_camera.add_orbit_input(-delta_x * 0.006f, delta_y * 0.005f);
-			application.seconds_since_orbit_input = 0.0f;
-		}
+		// Either drag turns camera, walking keys follow where it looks
+		application.follow_camera.add_orbit_input(-delta_x * 0.006f, delta_y * 0.005f);
+		application.seconds_since_orbit_input = 0.0f;
 	}
 	application.last_cursor_x = cursor_x;
 	application.last_cursor_y = cursor_y;

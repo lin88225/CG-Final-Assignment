@@ -716,6 +716,41 @@ void add_arch_ring(MeshData &target_mesh, glm::vec3 spring_centre, glm::vec3 rig
 	}
 }
 
+// Wall across pool room with a round topped opening, edges sink into side walls and ceiling so no faces share a plane
+void add_arched_wall(MeshData &target_mesh, float wall_z, glm::vec3 face_colour)
+{
+	const float opening_radius = 3.2f, spring_height = 0.75f, half_depth = 0.25f;
+	const float outer_half_width = 4.05f, outer_height = 4.55f, pi = 3.14159265f;
+	float corner_angle = std::atan2(outer_height - spring_height, outer_half_width);
+	std::vector<float> angles = { corner_angle, pi - corner_angle };
+	for (int segment_index = 0; segment_index <= 20; ++segment_index) angles.push_back(pi * segment_index / 20);
+	std::sort(angles.begin(), angles.end());
+	auto inner_point = [&](float angle, float z) {
+		return glm::vec3(std::cos(angle) * opening_radius, spring_height + std::sin(angle) * opening_radius, z);
+	};
+	// Ray from centre of arch out to surrounding rectangle
+	auto outer_point = [&](float angle, float z) {
+		float reach = outer_half_width / std::max(std::fabs(std::cos(angle)), 1e-4f);
+		reach = std::min(reach, (outer_height - spring_height) / std::max(std::sin(angle), 1e-4f));
+		return glm::vec3(std::cos(angle) * reach, spring_height + std::sin(angle) * reach, z);
+	};
+	for (size_t angle_index = 0; angle_index + 1 < angles.size(); ++angle_index) {
+		float start_angle = angles[angle_index], end_angle = angles[angle_index + 1];
+		if (end_angle - start_angle < 1e-4f) continue;
+		for (float face_z : { wall_z - half_depth, wall_z + half_depth }) {
+			add_flat_quad_corners(target_mesh, inner_point(start_angle, face_z), inner_point(end_angle, face_z),
+				outer_point(end_angle, face_z), outer_point(start_angle, face_z), face_colour, 0.5f);
+		}
+		add_flat_quad_corners(target_mesh, inner_point(start_angle, wall_z - half_depth), inner_point(end_angle, wall_z - half_depth),
+			inner_point(end_angle, wall_z + half_depth), inner_point(start_angle, wall_z + half_depth), face_colour, 0.5f);
+	}
+	for (float side_sign : { -1.0f, 1.0f }) {
+		float jamb_half_width = (outer_half_width - opening_radius) * 0.5f;
+		add_box(target_mesh, glm::vec3(side_sign * (opening_radius + jamb_half_width), (spring_height - 1.0f) * 0.5f, wall_z),
+			glm::vec3(jamb_half_width, (spring_height + 1.0f) * 0.5f, half_depth), face_colour, 0.5f);
+	}
+}
+
 // Flat panel shaped like a doorway with round top, lying in a wall plane
 void add_round_top_panel(MeshData &target_mesh, glm::vec3 bottom_centre, glm::vec3 right_axis, float half_width, float straight_height, int segment_count, glm::vec3 face_colour)
 {
@@ -761,10 +796,7 @@ MeshData build_pool_room_dressing(int variant_index)
 	if (variant_index == 0) {
 		// Two tiled arches across water, like looking down a row of rings
 		for (float arch_z : { 3.6f, 12.4f }) {
-			add_arch_ring(dressing_mesh, glm::vec3(0.0f, 0.75f, arch_z), along_x, along_z, 3.3f, 3.75f, 0.3f, 12, tile_colour, 0.5f);
-			for (float side_sign : { -1.0f, 1.0f }) {
-				add_box(dressing_mesh, glm::vec3(side_sign * 3.525f, 0.375f - 0.5f, arch_z), glm::vec3(0.225f, 0.375f + 0.5f, 0.3f), tile_colour, 0.5f);
-			}
+			add_arched_wall(dressing_mesh, arch_z, tile_colour);
 		}
 		// Low tiled step along foot of right wall
 		add_box(dressing_mesh, glm::vec3(3.75f, 0.12f, 12.0f), glm::vec3(0.25f, 0.12f, 3.4f), tile_colour * 0.97f, 0.5f);

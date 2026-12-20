@@ -451,8 +451,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	profile_mark_time = std::chrono::steady_clock::now();
 	if (profiling_enabled) glFinish();
 	const WorldDefinition &world = *frame_inputs.world;
-	// Tracer has no plant sway and no vertex snap, so both settle while traced image is blended in and two images line up
-	bool traced_image_shown = frame_inputs.traced_texture && frame_inputs.traced_blend_weight > 0.0f;
+	// Tracer has no plant sway, so it settles while traced image is blended in and two images line up
 	glm::vec3 raster_wind = world.wind_direction * (1.0f - std::clamp(frame_inputs.traced_blend_weight, 0.0f, 1.0f));
 	glm::mat4 view_projection = frame_inputs.projection_matrix * frame_inputs.view_matrix;
 	// Two cascades outdoors: sharp near one round player, wide far one so shadows reach on to fog
@@ -496,8 +495,12 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		set_uniform(scene_program->program_id, "far_cascade_enabled", far_cascade_enabled ? 1.0f : 0.0f);
 		glUniform1f(scene_program->time_seconds, frame_inputs.time_seconds);
 		glUniform3fv(scene_program->wind_direction, 1, glm::value_ptr(raster_wind));
+		int bend_mark_count = static_cast<int>(frame_inputs.bend_marks.size());
+		glUniform1i(glGetUniformLocation(scene_program->program_id, "bend_mark_count"), bend_mark_count);
+		if (bend_mark_count > 0) glUniform2fv(glGetUniformLocation(scene_program->program_id, "bend_marks"), bend_mark_count, glm::value_ptr(frame_inputs.bend_marks[0]));
 		glUniform2f(scene_program->snap_resolution, static_cast<float>(internal_width), static_cast<float>(internal_height));
-		glUniform1f(scene_program->vertex_snap_enabled, frame_inputs.toggles.ps1_effects_enabled && !traced_image_shown ? 1.0f : 0.0f);
+		// Vertex snap stays off, it made distant geometry crawl while camera moved
+		glUniform1f(scene_program->vertex_snap_enabled, 0.0f);
 		glUniform3fv(scene_program->key_light_direction, 1, glm::value_ptr(world.key_light_direction));
 		glUniform3fv(scene_program->key_light_colour, 1, glm::value_ptr(world.key_light_colour));
 		glUniform3fv(scene_program->ambient_sky_colour, 1, glm::value_ptr(world.ambient_sky_colour));

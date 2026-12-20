@@ -62,7 +62,7 @@ public:
 	const std::vector<int> &props_in_use() const { return used_prop_indices; }
 
 	// Appends triangles near a point for ray tracer
-	void append_tracer_triangles(glm::vec3 centre, float radius, uint32_t ground_material_index, std::vector<TracerTriangle> &output_triangles) const;
+	void append_tracer_triangles(glm::vec3 centre, float radius, uint32_t ground_material_index, std::vector<TracerTriangle> &output_triangles, const std::vector<glm::vec2> &bend_marks = {}) const;
 
 	// Rolling objects for ray tracer, positions from last upload_instances call
 	void append_drifting_tracer_triangles(std::vector<TracerTriangle> &output_triangles) const;
