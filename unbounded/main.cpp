@@ -9,6 +9,9 @@
 #include <raytrace/cpu_ray_tracer.h>
 #include <render/frame_pipeline.h>
 #include <render/text_overlay.h>
+#include <render/dialogue_bubble.h>
+#include <core/dialogue_director.h>
+#include <core/controls_card_text.h>
 #include <core/hash_noise.h>
 #include <world/weather_particles.h>
 #include <render/texture_library.h>
@@ -50,6 +53,9 @@ struct ApplicationState {
 	WorldStreamer world_streamer;
 	FramePipeline frame_pipeline;
 	TextOverlay text_overlay;
+	DialogueBubble dialogue_bubble;
+	DialogueDirector dialogue_director;
+	DoorState previous_exit_door_state = DoorState::hidden;
 	SkinnedCharacter player_character;
 	ThirdPersonCamera follow_camera;
 	TraceTrail trace_trail;
@@ -82,6 +88,10 @@ struct ApplicationState {
 	// Toggles
 	RenderToggles render_toggles;
 	bool show_frame_rate = true;
+	// Controls card opens first thing in a normal run, H brings it back
+	bool controls_card_open = false;
+	float controls_card_appear = 0.0f;
+	ControlsCardContent controls_card_content = build_controls_card_content();
 	bool tracing_enabled = true;
 	bool trace_full_resolution = false;
 	float trace_blend_strength = 1.0f;
@@ -214,6 +224,8 @@ void enter_world(int world_index)
 	rebuild_tracer_materials();
 	application.gather_centre = glm::vec3(1e9f);
 	application.tracer_waiting_for_snapshot = true;
+	// Sequence has looped once visits outnumber worlds
+	application.dialogue_director.on_enter_world(world.world_name, application.world_visit_count > application.world_sequence.size());
 	std::cout << "Entered world " << world.world_name << std::endl;
 }
 
@@ -258,7 +270,7 @@ void update_player(float delta_seconds)
 	float forward_input = application.scripted_forward_input;
 	float turn_input = application.scripted_turn_input;
 	bool is_running = false;
-	if (application.transition_phase == TransitionPhase::none) {
+	if (!application.controls_card_open && application.transition_phase == TransitionPhase::none) {
 		if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) forward_input += 1.0f;
 		if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS) forward_input -= 1.0f;
 		if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) turn_input += 1.0f;
@@ -558,6 +570,9 @@ void draw_overlay_text(int framebuffer_width, int framebuffer_height)
 		overlay_text << "\nWORLD " << current_world().world_name << "  WALKED " << static_cast<int>(application.trace_trail.total_distance_walked) << " M";
 		text_overlay.add_text(overlay_text.str(), glm::vec2(10.0f, 10.0f), pixel_scale);
 	}
+	if (!application.controls_card_open) {
+		text_overlay.add_text("H: CONTROLS", glm::vec2(10.0f, framebuffer_height - 7.0f * pixel_scale - 6.0f), pixel_scale);
+	}
 	text_overlay.draw(framebuffer_width, framebuffer_height, glm::vec4(1.0f, 0.95f, 0.85f, 1.0f));
 }
 
@@ -674,6 +689,10 @@ int main(int argument_count, char **argument_values)
 	application.world_sequence = build_world_sequence();
 	application.frame_pipeline.initialise(internal_width, internal_height);
 	application.text_overlay.initialise();
+	application.dialogue_bubble.initialise();
+	application.dialogue_director.set_script(build_dialogue_script());
+	// Scripted runs skip controls card
+	if (!self_test.enabled) application.controls_card_open = true;
 
 	// Custom design area: put your own character at model/character.glb
 	std::string character_path = resource_exists("model/character.glb") ? resolve_resource_path("model/character.glb") : resolve_resource_path("model/bot/bot.gltf");
@@ -723,6 +742,20 @@ int main(int argument_count, char **argument_values)
 		update_doors(delta_seconds);
 		application.trace_trail.update(delta_seconds);
 
+		DialogueSituation dialogue_situation;
+		dialogue_situation.player_position = application.player_position;
+		dialogue_situation.player_is_moving = application.walk_blend > 0.3f;
+		dialogue_situation.exit_door_visible = application.exit_door.is_visible();
+		dialogue_situation.exit_door_rising = current_world().is_infinite && application.previous_exit_door_state == DoorState::hidden && application.exit_door.state == DoorState::rising;
+		dialogue_situation.walked_distance = application.trace_trail.total_distance_walked;
+		dialogue_situation.transition_running = application.transition_phase != TransitionPhase::none;
+		application.previous_exit_door_state = application.exit_door.state;
+		// Hints wait behind controls card so arrival line is not missed
+		if (!application.controls_card_open) application.dialogue_director.update(delta_seconds, dialogue_situation);
+		float controls_card_target = application.controls_card_open ? 1.0f : 0.0f;
+		application.controls_card_appear += (controls_card_target - application.controls_card_appear) * std::min(1.0f, delta_seconds * 9.0f);
+		if (std::fabs(controls_card_target - application.controls_card_appear) < 0.01f) application.controls_card_appear = controls_card_target;
+
 		application.seconds_since_orbit_input += delta_seconds;
 		application.follow_camera.update(application.player_position, application.player_yaw, delta_seconds, application.seconds_since_orbit_input > 1.5f);
 
@@ -765,7 +798,15 @@ int main(int argument_count, char **argument_values)
 		int framebuffer_width = 0, framebuffer_height = 0;
 		glfwGetFramebufferSize(application.window, &framebuffer_width, &framebuffer_height);
 		application.frame_pipeline.render(frame_inputs, framebuffer_width, framebuffer_height);
+		if (!application.controls_card_open) {
+			application.dialogue_bubble.draw(application.dialogue_director.bubble_content(application.elapsed_seconds), framebuffer_width, framebuffer_height);
+		}
 		draw_overlay_text(framebuffer_width, framebuffer_height);
+		if (application.controls_card_appear > 0.0f) {
+			application.controls_card_content.appear_amount = application.controls_card_appear;
+			application.controls_card_content.time_seconds = application.elapsed_seconds;
+			application.dialogue_bubble.draw_controls_card(application.controls_card_content, framebuffer_width, framebuffer_height);
+		}
 
 		if (self_test.enabled) run_self_test_step();
 		glfwSwapBuffers(application.window);
@@ -790,6 +831,7 @@ int main(int argument_count, char **argument_values)
 	application.texture_library.release_all();
 	application.frame_pipeline.release();
 	application.text_overlay.release();
+	application.dialogue_bubble.release();
 	glDeleteTextures(1, &application.traced_texture);
 	glfwTerminate();
 	return application.benchmark_exit_code;
@@ -800,9 +842,14 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 {
 	if (action != GLFW_PRESS) return;
 	// While card is open, any key closes it and does nothing else, so a stray T does not turn tracing off
+	if (application.controls_card_open && key != GLFW_KEY_ESCAPE) {
+		application.controls_card_open = false;
+		return;
+	}
 	switch (key) {
 	case GLFW_KEY_ESCAPE: glfwSetWindowShouldClose(window, GL_TRUE); break;
 	case GLFW_KEY_F: application.show_frame_rate = !application.show_frame_rate; break;
+	case GLFW_KEY_H: application.controls_card_open = true; break;
 	case GLFW_KEY_T:
 		application.tracing_enabled = !application.tracing_enabled;
 		application.traced_samples_per_pixel = 0;
@@ -823,6 +870,11 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	case GLFW_KEY_J: application.ray_tracer.set_denoise_enabled(!application.ray_tracer.is_denoise_enabled()); break;
 	case GLFW_KEY_O: application.render_toggles.ambient_occlusion_enabled = !application.render_toggles.ambient_occlusion_enabled; break;
 	case GLFW_KEY_B: application.render_toggles.bloom_enabled = !application.render_toggles.bloom_enabled; break;
+	case GLFW_KEY_E:
+	case GLFW_KEY_ENTER:
+	case GLFW_KEY_SPACE:
+		application.dialogue_director.advance();
+		break;
 	case GLFW_KEY_K:
 		// Character pixel grid cycles 2, 3, off
 		application.render_toggles.character_pixel_block = application.render_toggles.character_pixel_block == 2 ? 3 : (application.render_toggles.character_pixel_block == 3 ? 1 : 2);
@@ -847,6 +899,11 @@ void scroll_callback(GLFWwindow *, double, double offset_y)
 void mouse_button_callback(GLFWwindow *window, int button, int action, int)
 {
 	bool is_pressed = action == GLFW_PRESS;
+	// A click closes controls card and does not start a drag
+	if (is_pressed && application.controls_card_open) {
+		application.controls_card_open = false;
+		return;
+	}
 	if (button == GLFW_MOUSE_BUTTON_LEFT) application.left_button_held = is_pressed;
 	if (button == GLFW_MOUSE_BUTTON_RIGHT) application.right_button_held = is_pressed;
 	if (button == GLFW_MOUSE_BUTTON_MIDDLE) application.middle_button_held = is_pressed;

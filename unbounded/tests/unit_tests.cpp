@@ -2,6 +2,8 @@
 // Run with "ctest" in build folder, or "./unbounded_tests" directly. Exit code is number of failed checks
 
 #include <core/hash_noise.h>
+#include <core/dialogue_director.h>
+#include <core/controls_card_text.h>
 #include <core/third_person_camera.h>
 #include <raytrace/bounding_volume_hierarchy.h>
 #include <raytrace/cpu_ray_tracer.h>
@@ -9,6 +11,7 @@
 #include <world/trace_trail.h>
 #include <world/world_definitions.h>
 #include <world/procedural_meshes.h>
+#include <world/dialogue_lines.h>
 #include <character/idle_fidget.h>
 #include <core/resource_paths.h>
 
@@ -420,6 +423,95 @@ void test_idle_fidgets()
 	}
 }
 
+void test_controls_card()
+{
+	ControlsCardContent card_content = build_controls_card_content();
+	int column_width_limit = DialogueBubble::controls_card_column_width();
+	auto check_rows_fit = [&](const std::vector<std::string> &rows, const std::string &column_name) {
+		for (const std::string &row_text : rows) {
+			check(DialogueBubble::measure_text_width(row_text) <= column_width_limit, column_name + " row fits its column: " + row_text);
+		}
+	};
+	check_rows_fit(card_content.left_column_rows, "walking");
+	check_rows_fit(card_content.right_column_rows, "toggles");
+	check(DialogueBubble::measure_text_width(card_content.footer_text) + 24 <= 2 * column_width_limit, "footer and arrow fit across card");
+	// 320 ui pixel tall canvas holds about 16 rows once heading and footer are in
+	size_t longest_column = std::max(card_content.left_column_rows.size(), card_content.right_column_rows.size());
+	check(longest_column <= 16, "card fits on smallest ui canvas");
+
+	// Every key that key_callback reacts to is named somewhere on card
+	std::string every_row;
+	for (const std::string &row_text : card_content.left_column_rows) every_row += row_text + "\n";
+	for (const std::string &row_text : card_content.right_column_rows) every_row += row_text + "\n";
+	for (const char *key_label : { "W ", "S ", "A D", "Shift", "Wheel", "E or Space", "Esc", "F:", "T:", "G:", "Y:", "J:", "O:", "B:", "P:", "K:", "V:", "M:", "N:", "F12", "H:" }) {
+		check(every_row.find(key_label) != std::string::npos, std::string("card names key ") + key_label);
+	}
+}
+
+void test_dialogue_director()
+{
+	DialogueDirector director;
+	director.set_script(build_dialogue_script());
+	director.on_enter_world("house", false);
+	DialogueSituation situation;
+	situation.player_position = glm::vec3(0.0f, 0.0f, 0.45f);
+	situation.exit_door_visible = true;
+	director.update(1.0f / 60.0f, situation);
+	check(director.is_showing_line(), "arriving in house starts a line");
+
+	// Typewriter reveals text over time, skip key finishes it
+	for (int frame_index = 0; frame_index < 20; ++frame_index) director.update(1.0f / 60.0f, situation);
+	DialogueBubbleContent partly_typed = director.bubble_content(0.0f);
+	check(partly_typed.visible_character_count > 0 && partly_typed.visible_character_count < static_cast<int>(partly_typed.full_text.size()), "text types out gradually");
+	director.advance();
+	DialogueBubbleContent fully_typed = director.bubble_content(0.0f);
+	check(fully_typed.visible_character_count >= static_cast<int>(fully_typed.full_text.size()), "skip key shows whole line");
+	check(fully_typed.show_continue_arrow, "arrow shows once line is complete");
+
+	// Every wrapped row fits inside bubble
+	bool rows_fit = true;
+	for (const WorldDialogue &world_dialogue : build_dialogue_script()) {
+		std::vector<std::string> all_lines = world_dialogue.arrival_lines;
+		all_lines.insert(all_lines.end(), { world_dialogue.after_walk_line, world_dialogue.door_appears_line, world_dialogue.idle_line_before_door, world_dialogue.idle_line_with_door });
+		for (const std::string &line_text : all_lines) {
+			DialogueDirector wrapping_director;
+			wrapping_director.say(line_text);
+			wrapping_director.finish_current_line();
+			std::string wrapped_text = wrapping_director.bubble_content(0.0f).full_text;
+			size_t row_start = 0;
+			int row_count = 0;
+			while (row_start <= wrapped_text.size()) {
+				size_t row_end = wrapped_text.find('\n', row_start);
+				if (row_end == std::string::npos) row_end = wrapped_text.size();
+				rows_fit = rows_fit && DialogueBubble::measure_text_width(wrapped_text.substr(row_start, row_end - row_start)) <= DialogueBubble::line_width_limit();
+				row_count++;
+				row_start = row_end + 1;
+			}
+			// Bubble has room for three rows
+			rows_fit = rows_fit && row_count <= 3;
+		}
+	}
+	check(rows_fit, "every scripted line wraps into at most three rows that fit bubble");
+
+	// Landmark line fires once when player walks up to PC
+	DialogueDirector landmark_director;
+	landmark_director.set_script(build_dialogue_script());
+	landmark_director.on_enter_world("house", false);
+	// Arrival lines play out first, bubble must be free before landmark line can start
+	landmark_director.update(1.0f / 60.0f, situation);
+	while (landmark_director.is_showing_line()) {
+		landmark_director.advance();
+		landmark_director.update(1.0f, situation);
+	}
+	DialogueSituation near_computer = situation;
+	near_computer.player_position = glm::vec3(-1.32f, 0.0f, -1.25f);
+	near_computer.player_is_moving = true;
+	landmark_director.update(1.0f / 60.0f, near_computer);
+	landmark_director.finish_current_line();
+	std::string landmark_text = landmark_director.bubble_content(0.0f).full_text;
+	check(landmark_text.find("desktop") != std::string::npos, "walking to PC triggers PC line, got: " + landmark_text);
+}
+
 void test_world_sequence()
 {
 	std::vector<WorldDefinition> world_sequence = build_world_sequence();
@@ -432,8 +524,11 @@ void test_world_sequence()
 	}
 	check(!world_sequence.front().is_infinite, "walk starts in closed house");
 
+	std::set<std::string> scripted_world_names;
+	for (const WorldDialogue &world_dialogue : build_dialogue_script()) scripted_world_names.insert(world_dialogue.world_name);
 	std::set<uint32_t> seen_seeds;
 	for (const WorldDefinition &world : world_sequence) {
+		check(scripted_world_names.count(world.world_name) == 1, world.world_name + " has dialogue");
 		if (world.is_infinite) {
 			check(world.door_spawn_distance > 0.0f, world.world_name + " has a door distance");
 			check(!world.scatter_rules.empty(), world.world_name + " has foreground props");
@@ -476,6 +571,8 @@ int main()
 	run_test("door crossing", test_door_crossing);
 	run_test("trace trail and water wakes", test_trace_trail);
 	run_test("third person camera", test_camera_follows_player);
+	run_test("dialogue director", test_dialogue_director);
+	run_test("controls card", test_controls_card);
 	run_test("idle fidgets", test_idle_fidgets);
 	run_test("world sequence data", test_world_sequence);
 	std::cout << passed_check_count << " checks passed, " << failed_check_count << " failed" << std::endl;
