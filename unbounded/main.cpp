@@ -1355,10 +1355,6 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	case GLFW_KEY_M:
 		application.footstep_player.set_muted(!application.footstep_player.muted());
 		break;
-	case GLFW_KEY_K:
-		// Character pixel grid cycles 2, 3, off
-		application.render_toggles.character_pixel_block = application.render_toggles.character_pixel_block == 2 ? 3 : (application.render_toggles.character_pixel_block == 3 ? 1 : 2);
-		break;
 	case GLFW_KEY_P: application.render_toggles.ps1_effects_enabled = !application.render_toggles.ps1_effects_enabled; break;
 	case GLFW_KEY_V: application.render_toggles.debug_view = (application.render_toggles.debug_view + 1) % 4; break;
 	case GLFW_KEY_N:

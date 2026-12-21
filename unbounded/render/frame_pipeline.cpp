@@ -290,7 +290,6 @@ void FramePipeline::load_programs()
 	ssao_blur_program = load_program("fullscreen.vert", "ssao_blur.frag");
 	composite_program = load_program("fullscreen.vert", "composite.frag");
 	traced_blend_program = load_program("fullscreen.vert", "traced_blend.frag");
-	character_pixelate_program = load_program("fullscreen.vert", "character_pixelate.frag");
 	water_surface_program = load_program("water_surface.vert", "water_surface.frag");
 	glass_program = load_program("glass.vert", "glass.frag");
 	trail_program = load_program("trail.vert", "trail.frag");
@@ -674,48 +673,6 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	}
 
 	end_profiled_pass("traced blend");
-	// Pass 5b: character snapped to coarse pixel grid, then copied back into combined frame
-	if (frame_inputs.toggles.character_pixel_block > 1 && frame_inputs.character) {
-		// Only pixels round character can change, so pass runs in her screen rectangle alone
-		int block_size = frame_inputs.toggles.character_pixel_block;
-		glm::mat4 character_clip = frame_inputs.projection_matrix * frame_inputs.view_matrix * frame_inputs.character_model_matrix;
-		glm::vec2 minimum_pixel(1e9f), maximum_pixel(-1e9f);
-		bool corner_behind_camera = false;
-		for (int corner_index = 0; corner_index < 8; ++corner_index) {
-			glm::vec4 corner(corner_index & 1 ? 0.6f : -0.6f, corner_index & 2 ? 1.6f : -0.05f, corner_index & 4 ? 0.6f : -0.6f, 1.0f);
-			glm::vec4 clip_corner = character_clip * corner;
-			if (clip_corner.w <= 0.05f) { corner_behind_camera = true; break; }
-			glm::vec2 pixel = (glm::vec2(clip_corner) / clip_corner.w * 0.5f + 0.5f) * glm::vec2(internal_width, internal_height);
-			minimum_pixel = glm::min(minimum_pixel, pixel);
-			maximum_pixel = glm::max(maximum_pixel, pixel);
-		}
-		if (corner_behind_camera) {
-			minimum_pixel = glm::vec2(0.0f);
-			maximum_pixel = glm::vec2(internal_width, internal_height);
-		}
-		// Snap outward to whole blocks so every block is read and written in full
-		int rectangle_left = std::max(0, (static_cast<int>(std::floor(minimum_pixel.x)) / block_size - 1) * block_size);
-		int rectangle_bottom = std::max(0, (static_cast<int>(std::floor(minimum_pixel.y)) / block_size - 1) * block_size);
-		int rectangle_right = std::min(internal_width, (static_cast<int>(std::ceil(maximum_pixel.x)) / block_size + 2) * block_size);
-		int rectangle_top = std::min(internal_height, (static_cast<int>(std::ceil(maximum_pixel.y)) / block_size + 2) * block_size);
-		if (rectangle_right > rectangle_left && rectangle_top > rectangle_bottom) {
-			glBindFramebuffer(GL_FRAMEBUFFER, pixelated_framebuffer);
-			glEnable(GL_SCISSOR_TEST);
-			glScissor(rectangle_left, rectangle_bottom, rectangle_right - rectangle_left, rectangle_top - rectangle_bottom);
-			glUseProgram(character_pixelate_program);
-			bind_texture_unit(character_pixelate_program, "combined_texture", 0, combined_texture);
-			bind_texture_unit(character_pixelate_program, "view_normal_texture", 1, view_normal_texture);
-			set_uniform(character_pixelate_program, "block_size", block_size);
-			draw_fullscreen();
-			glDisable(GL_SCISSOR_TEST);
-			glBindFramebuffer(GL_READ_FRAMEBUFFER, pixelated_framebuffer);
-			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, combined_framebuffer);
-			glBlitFramebuffer(rectangle_left, rectangle_bottom, rectangle_right, rectangle_top, rectangle_left, rectangle_bottom, rectangle_right, rectangle_top, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-			glBindFramebuffer(GL_FRAMEBUFFER, combined_framebuffer);
-		}
-	}
-
-	end_profiled_pass("character pixel edge");
 	// Pass 6: trail marks multiply frame, then weather particles, both depth tested without writing
 	glEnable(GL_DEPTH_TEST);
 	glDepthFunc(GL_LEQUAL);
@@ -808,7 +765,7 @@ void FramePipeline::release()
 		combined_framebuffer, bloom_framebuffers[0], bloom_framebuffers[1], pixelated_framebuffer, depth_copy_framebuffer };
 	glDeleteFramebuffers(sizeof(framebuffers_to_delete) / sizeof(GLuint), framebuffers_to_delete);
 	for (GLuint program_id : { static_scene_program.program_id, skinned_scene_program.program_id, static_shadow_program.program_id, skinned_shadow_program.program_id,
-		sky_program, ssao_program, ssao_blur_program, composite_program, traced_blend_program, trail_program, particle_program, glass_program, water_surface_program, character_pixelate_program,
+		sky_program, ssao_program, ssao_blur_program, composite_program, traced_blend_program, trail_program, particle_program, glass_program, water_surface_program,
 		bloom_bright_program, bloom_blur_program, final_output_program }) {
 		glDeleteProgram(program_id);
 	}

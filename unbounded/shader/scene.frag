@@ -8,7 +8,7 @@ in vec2 texture_coordinate;
 // Lighting split so SSAO can darken ambient only
 layout(location = 0) out vec3 direct_light_output;
 layout(location = 1) out vec3 ambient_light_output;
-// Alpha marks character pixels, read by character_pixelate.frag
+// Alpha marks character pixels
 layout(location = 2) out vec4 view_normal_output;
 
 uniform sampler2D albedo_texture;

@@ -472,7 +472,7 @@ void test_controls_card()
 	std::string every_row;
 	for (const std::string &row_text : card_content.left_column_rows) every_row += row_text + "\n";
 	for (const std::string &row_text : card_content.right_column_rows) every_row += row_text + "\n";
-	for (const char *key_label : { "W ", "S ", "A D", "Shift", "Wheel", "E or Space", "Esc", "F:", "T:", "G:", "Y:", "J:", "O:", "B:", "P:", "K:", "V:", "M:", "N:", "F12", "H:" }) {
+	for (const char *key_label : { "W ", "S ", "A D", "Shift", "Wheel", "E or Space", "Esc", "F:", "T:", "G:", "Y:", "J:", "O:", "B:", "P:", "V:", "M:", "N:", "F12", "H:" }) {
 		check(every_row.find(key_label) != std::string::npos, std::string("card names key ") + key_label);
 	}
 }

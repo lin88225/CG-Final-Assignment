@@ -32,7 +32,6 @@ inline ControlsCardContent build_controls_card_content()
 		"O: SSAO",
 		"B: bloom",
 		"P: PS1 look",
-		"K: pixel edges",
 		"V: debug view",
 		"M: mute steps",
 		"N: next world",

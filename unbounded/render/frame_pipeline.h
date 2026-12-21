@@ -21,8 +21,6 @@ struct RenderToggles {
 	bool bloom_enabled = true;
 	bool ps1_effects_enabled = true;
 	int debug_view = 0;
-	// Character drawn on a grid this many internal pixels wide, one switches it off
-	int character_pixel_block = 1;
 };
 
 // Everything one frame needs, gathered by main loop
@@ -113,7 +111,6 @@ private:
 	// Programs
 	SceneProgram static_scene_program, skinned_scene_program, static_shadow_program, skinned_shadow_program;
 	GLuint sky_program = 0, ssao_program = 0, ssao_blur_program = 0, composite_program = 0, traced_blend_program = 0;
-	GLuint character_pixelate_program = 0;
 	GLuint water_surface_program = 0;
 	GLuint glass_program = 0;
 	GLuint trail_program = 0, particle_program = 0, bloom_bright_program = 0, bloom_blur_program = 0, final_output_program = 0;
