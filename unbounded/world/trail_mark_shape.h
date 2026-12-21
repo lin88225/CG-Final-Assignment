@@ -19,9 +19,10 @@ inline float trail_mark_strength(int trail_style, glm::vec2 mark_uv, float mark_
 {
 	float radial_distance = glm::length(mark_uv);
 	if (trail_style == 0 || trail_style == 1) {
-		glm::vec2 sole_uv(mark_uv.x * 1.1f, mark_uv.y * 0.9f + 0.12f);
-		glm::vec2 heel_uv(mark_uv.x * 1.3f, (mark_uv.y - 0.55f) * 1.6f);
-		float footprint_shape = std::max(1.0f - trail_smooth_step(0.55f, 0.62f, glm::length(sole_uv)), 1.0f - trail_smooth_step(0.45f, 0.52f, glm::length(heel_uv)));
+		glm::vec2 block_uv = (glm::floor((mark_uv * 0.5f + 0.5f) * glm::vec2(5.0f, 8.0f)) + 0.5f) / glm::vec2(5.0f, 8.0f) * 2.0f - 1.0f;
+		glm::vec2 sole_uv(block_uv.x * 1.1f, block_uv.y * 0.9f + 0.12f);
+		glm::vec2 heel_uv(block_uv.x * 1.3f, (block_uv.y - 0.55f) * 1.6f);
+		float footprint_shape = (glm::length(sole_uv) <= 0.62f || glm::length(heel_uv) <= 0.52f) ? 1.0f : 0.0f;
 		return footprint_shape * (1.0f - trail_smooth_step(90.0f, 140.0f, mark_age));
 	}
 	if (trail_style == 2) {

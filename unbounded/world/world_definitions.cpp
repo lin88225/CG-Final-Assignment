@@ -367,9 +367,7 @@ WorldDefinition make_desert_world()
 	desert_world.drifting_prop_name = "tumbleweed";
 	desert_world.drifting_prop_count = 7;
 	desert_world.wind_direction = glm::normalize(glm::vec3(1.0f, 0.0f, 0.35f));
-	desert_world.particle_style = ParticleStyle::rain;
-	desert_world.particle_colour = glm::vec3(1.0f, 0.92f, 0.9f);
-	desert_world.particle_count = 500;
+	desert_world.particle_style = ParticleStyle::none;
 	desert_world.trail_style = TrailStyle::footprints;
 	desert_world.trail_colour = glm::vec3(0.78f, 0.7f, 0.68f);
 	desert_world.tracer_gather_radius = 40.0f;

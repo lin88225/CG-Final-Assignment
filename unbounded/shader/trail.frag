@@ -14,9 +14,11 @@ void main()
 	float strength = 0.0;
 	if (trail_style == 0 || trail_style == 1) {
 		// Footprint: oval sole toward walking direction, round heel behind
-		vec2 sole_uv = vec2(mark_uv.x * 1.1, mark_uv.y * 0.9 + 0.12);
-		vec2 heel_uv = vec2(mark_uv.x * 1.3, (mark_uv.y - 0.55) * 1.6);
-		float footprint_shape = max(1.0 - smoothstep(0.55, 0.62, length(sole_uv)), 1.0 - smoothstep(0.45, 0.52, length(heel_uv)));
+		// Sampled on a 5 by 8 grid with hard edges, so print reads as pixel art
+		vec2 block_uv = (floor((mark_uv * 0.5 + 0.5) * vec2(5.0, 8.0)) + 0.5) / vec2(5.0, 8.0) * 2.0 - 1.0;
+		vec2 sole_uv = vec2(block_uv.x * 1.1, block_uv.y * 0.9 + 0.12);
+		vec2 heel_uv = vec2(block_uv.x * 1.3, (block_uv.y - 0.55) * 1.6);
+		float footprint_shape = max(step(length(sole_uv), 0.62), step(length(heel_uv), 0.52));
 		strength = footprint_shape * (1.0 - smoothstep(90.0, 140.0, mark_age));
 	} else if (trail_style == 2) {
 		// Crushed patch with ragged edge
