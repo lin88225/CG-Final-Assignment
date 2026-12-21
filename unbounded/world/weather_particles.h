@@ -39,6 +39,10 @@ inline std::vector<WeatherParticle> compute_weather_particles(int particle_style
 		if (particle_style == 3) { fall_speed = 0.8f; quad_half_size = glm::vec2(0.05f, 0.03f); drift = wind_direction * 1.2f + glm::vec3(std::sin(time_seconds + random_base.y * 20.0f), 0.0f, 0.0f) * 0.6f; }
 		if (particle_style == 4) { fall_speed = 0.05f; quad_half_size = glm::vec2(0.015f, 0.015f); drift = glm::vec3(std::sin(time_seconds * 0.3f + random_base.x * 40.0f), std::cos(time_seconds * 0.4f + random_base.y * 30.0f), 0.0f) * 0.3f; }
 		fall_speed *= 0.75f + 0.5f * random_base.y;
+		if (particle_style == 2) {
+			float size_random = particle_hash_unit(id_value * 5U + 11U);
+			quad_half_size *= 0.8f + 3.2f * size_random * size_random * size_random;
+		}
 		glm::vec3 travelled = drift * time_seconds - glm::vec3(0.0f, fall_speed * time_seconds, 0.0f);
 		glm::vec3 base_position = random_base * box_size + travelled;
 		glm::vec3 shifted = base_position - camera_position + box_size * 0.5f;

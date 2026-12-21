@@ -37,11 +37,11 @@
 
 namespace {
 
-// Window and low internal resolution for PS1 look
+// Window and internal resolution the scene is drawn at
 int window_width = 1024;
 int window_height = 768;
-const int internal_width = 640;
-const int internal_height = 480;
+const int internal_width = 960;
+const int internal_height = 720;
 const float field_of_view_degrees = 60.0f;
 
 enum class TransitionPhase { none, fading_out, fading_in };
@@ -99,6 +99,8 @@ struct ApplicationState {
 	long long footfall_count = 0;
 	// Whether each foot was planted last frame, a step plays when one goes from lifted to planted
 	std::vector<bool> foot_was_planted;
+	// Foot heights from last frame, used to see where each foot is heading
+	std::vector<float> previous_foot_heights;
 	FootstepPlayer footstep_player;
 	float idle_animation_time = 0.0f;
 	// Idle fidgets: she stretches, scratches her head or cocks a hip after standing still a while
@@ -340,6 +342,12 @@ glm::vec2 water_world_offset()
 	return glm::vec2(wrap_into_period(absolute_origin.x), wrap_into_period(absolute_origin.y));
 }
 
+// She vanishes the moment she steps through an open door, so no part of her shows inside the doorway
+bool character_is_hidden()
+{
+	return application.transition_phase == TransitionPhase::fading_out;
+}
+
 glm::mat4 character_model_matrix()
 {
 	glm::mat4 model_matrix = glm::translate(glm::mat4(1.0f), application.player_position);
@@ -456,13 +464,19 @@ void update_player(float delta_seconds)
 	if (character.foot_count() > 0) {
 		std::vector<float> foot_heights = character.current_foot_heights();
 		application.foot_was_planted.resize(foot_heights.size(), true);
+		if (application.previous_foot_heights.size() != foot_heights.size()) application.previous_foot_heights = foot_heights;
+		// Sound takes a little while to reach ears and screen takes a while to show frame, so each step is called a moment before touchdown
+		const float footstep_lead_seconds = 0.045f;
 		for (size_t foot_index = 0; foot_index < foot_heights.size(); ++foot_index) {
-			bool planted = foot_heights[foot_index] < character.foot_contact_height(foot_index);
+			float foot_speed = (foot_heights[foot_index] - application.previous_foot_heights[foot_index]) / std::max(delta_seconds, 1.0f / 240.0f);
+			float expected_height = foot_heights[foot_index] + foot_speed * footstep_lead_seconds;
+			bool planted = expected_height < character.foot_contact_height(foot_index);
 			if (planted && !application.foot_was_planted[foot_index] && walking_now) {
 				play_footstep(character.foot_is_left(foot_index), static_cast<uint32_t>(++application.footfall_count));
 			}
 			application.foot_was_planted[foot_index] = planted;
 		}
+		application.previous_foot_heights = foot_heights;
 	} else {
 		float half_cycle_seconds = std::max(0.2f, character.walk_clip_duration() * 0.5f);
 		long long current_footfall = static_cast<long long>(std::floor(application.walk_animation_time / half_cycle_seconds));
@@ -612,7 +626,7 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 
 	// Dynamic geometry: character, doors and rolling objects
 	uint32_t character_material_base = static_cast<uint32_t>(application.prop_catalogue.size() + 1);
-	application.player_character.append_tracer_triangles(character_model_matrix(), character_material_base, scene_snapshot->dynamic_triangles);
+	if (!character_is_hidden()) application.player_character.append_tracer_triangles(character_model_matrix(), character_material_base, scene_snapshot->dynamic_triangles);
 	application.world_streamer.append_drifting_tracer_triangles(scene_snapshot->dynamic_triangles);
 	// Weather from same formula as particles.vert, as small quads facing camera, so reflections show falling snow and petals
 	const WorldDefinition &weather_world = current_world();
@@ -1205,6 +1219,9 @@ int main(int argument_count, char **argument_values)
 		dialogue_situation.exit_door_rising = current_world().is_infinite && application.previous_exit_door_state == DoorState::hidden && application.exit_door.state == DoorState::rising;
 		dialogue_situation.walked_distance = application.trace_trail.total_distance_walked;
 		dialogue_situation.transition_running = application.transition_phase != TransitionPhase::none;
+		dialogue_situation.is_near_prop = [](const std::string &prop_name, float radius) {
+			return application.world_streamer.is_near_prop(prop_name, application.player_position, radius);
+		};
 		application.previous_exit_door_state = application.exit_door.state;
 		// Hints wait behind controls card so arrival line is not missed
 		if (!application.controls_card_open) application.dialogue_director.update(delta_seconds, dialogue_situation);
@@ -1227,7 +1244,7 @@ int main(int argument_count, char **argument_values)
 		frame_inputs.streamer = &application.world_streamer;
 		frame_inputs.catalogue = &application.prop_catalogue;
 		frame_inputs.textures = &application.texture_library;
-		frame_inputs.character = &application.player_character;
+		frame_inputs.character = character_is_hidden() ? nullptr : &application.player_character;
 		frame_inputs.character_model_matrix = character_model_matrix();
 		frame_inputs.doors = { &application.exit_door, &application.entry_door };
 		frame_inputs.trail_style = application.trace_trail.style;
@@ -1355,7 +1372,6 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	case GLFW_KEY_M:
 		application.footstep_player.set_muted(!application.footstep_player.muted());
 		break;
-	case GLFW_KEY_P: application.render_toggles.ps1_effects_enabled = !application.render_toggles.ps1_effects_enabled; break;
 	case GLFW_KEY_V: application.render_toggles.debug_view = (application.render_toggles.debug_view + 1) % 4; break;
 	case GLFW_KEY_N:
 		if (application.transition_phase == TransitionPhase::none && !is_back_home()) {

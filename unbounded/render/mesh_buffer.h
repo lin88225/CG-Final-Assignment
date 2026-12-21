@@ -6,7 +6,7 @@
 #include <vector>
 #include <cstdint>
 
-// One vertex of a static low poly mesh, colour is baked per face for flat PS1 look
+// One vertex of a static low poly mesh, colour is baked per face for a flat low poly look
 struct MeshVertex {
 	glm::vec3 position;
 	glm::vec3 normal;

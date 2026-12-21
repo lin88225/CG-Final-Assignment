@@ -472,7 +472,7 @@ void test_controls_card()
 	std::string every_row;
 	for (const std::string &row_text : card_content.left_column_rows) every_row += row_text + "\n";
 	for (const std::string &row_text : card_content.right_column_rows) every_row += row_text + "\n";
-	for (const char *key_label : { "W ", "S ", "A D", "Shift", "Wheel", "E or Space", "Esc", "F:", "T:", "G:", "Y:", "J:", "O:", "B:", "P:", "V:", "M:", "N:", "F12", "H:" }) {
+	for (const char *key_label : { "W ", "S ", "A D", "Shift", "Wheel", "E or Space", "Esc", "F:", "T:", "G:", "Y:", "J:", "O:", "B:", "V:", "M:", "N:", "F12", "H:" }) {
 		check(every_row.find(key_label) != std::string::npos, std::string("card names key ") + key_label);
 	}
 }
@@ -502,6 +502,7 @@ void test_dialogue_director()
 	for (const WorldDialogue &world_dialogue : build_dialogue_script()) {
 		std::vector<std::string> all_lines = world_dialogue.arrival_lines;
 		all_lines.insert(all_lines.end(), { world_dialogue.after_walk_line, world_dialogue.door_appears_line, world_dialogue.idle_line_before_door, world_dialogue.idle_line_with_door });
+		for (const PropLine &prop_line : world_dialogue.prop_lines) all_lines.push_back(prop_line.text);
 		for (const std::string &line_text : all_lines) {
 			DialogueDirector wrapping_director;
 			wrapping_director.say(line_text);
@@ -539,6 +540,36 @@ void test_dialogue_director()
 	landmark_director.finish_current_line();
 	std::string landmark_text = landmark_director.bubble_content(0.0f).full_text;
 	check(landmark_text.find("desktop") != std::string::npos, "walking to PC triggers PC line, got: " + landmark_text);
+
+	// Grave line fires once beside a gravestone and never again, idle line is also said once
+	DialogueDirector grave_director;
+	grave_director.set_script(build_dialogue_script());
+	grave_director.on_enter_world("snow forest", false);
+	DialogueSituation beside_grave = situation;
+	beside_grave.is_near_prop = [](const std::string &prop_name, float) { return prop_name == "gravestone"; };
+	grave_director.update(1.0f / 60.0f, beside_grave);
+	while (grave_director.is_showing_line()) {
+		grave_director.advance();
+		grave_director.update(1.0f, beside_grave);
+	}
+	// Lines close by themselves, a new popup is counted each time bubble goes from empty to showing
+	auto count_popups = [](DialogueDirector &counted_director, const DialogueSituation &counted_situation, int frame_count, const std::string &needle) {
+		int popups = 0;
+		bool was_showing = false;
+		for (int frame_index = 0; frame_index < frame_count; ++frame_index) {
+			counted_director.update(0.25f, counted_situation);
+			bool showing = counted_director.is_showing_line();
+			if (showing && !was_showing && counted_director.bubble_content(0.0f).full_text.find(needle) != std::string::npos) popups++;
+			was_showing = showing;
+		}
+		return popups;
+	};
+	int grave_lines_heard = count_popups(grave_director, beside_grave, 400, "grave");
+	check(grave_lines_heard == 1, "grave line is said exactly once, heard " + std::to_string(grave_lines_heard));
+	DialogueSituation standing = situation;
+	standing.player_is_moving = false;
+	int idle_lines_heard = count_popups(grave_director, standing, 800, "cold");
+	check(idle_lines_heard <= 1, "idle line is said once, heard " + std::to_string(idle_lines_heard));
 }
 
 void test_world_sequence()

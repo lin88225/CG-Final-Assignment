@@ -1029,12 +1029,13 @@ MeshData build_house_walls()
 	add_box(walls_mesh, glm::vec3(-(outer_extent + door_half_width) * 0.5f, wall_centre_height, -room_half_size), glm::vec3((outer_extent - door_half_width) * 0.5f, wall_centre_height, wall_half_thickness), wall_colour, 0.9f);
 	add_box(walls_mesh, glm::vec3((outer_extent + door_half_width) * 0.5f, wall_centre_height, -room_half_size), glm::vec3((outer_extent - door_half_width) * 0.5f, wall_centre_height, wall_half_thickness), wall_colour, 0.9f);
 	add_box(walls_mesh, glm::vec3(0.0f, (door_height + room_height) * 0.5f, -room_half_size), glm::vec3(door_half_width, (room_height - door_height) * 0.5f, wall_half_thickness), wall_colour, 0.9f);
-	// Front and right walls solid
+	// Front and right walls solid, side walls stop at inner face of front and back walls so corners are never two overlapping boxes
+	const float inner_extent = room_half_size - wall_half_thickness;
 	add_box(walls_mesh, glm::vec3(0.0f, wall_centre_height, room_half_size), glm::vec3(outer_extent, wall_centre_height, wall_half_thickness), wall_colour, 0.9f);
-	add_box(walls_mesh, glm::vec3(room_half_size, wall_centre_height, 0.0f), glm::vec3(wall_half_thickness, wall_centre_height, outer_extent), wall_colour, 0.9f);
+	add_box(walls_mesh, glm::vec3(room_half_size, wall_centre_height, 0.0f), glm::vec3(wall_half_thickness, wall_centre_height, inner_extent), wall_colour, 0.9f);
 	// Left wall built round window opening
-	add_box(walls_mesh, glm::vec3(-room_half_size, wall_centre_height, (-outer_extent + window_z_start) * 0.5f), glm::vec3(wall_half_thickness, wall_centre_height, (window_z_start + outer_extent) * 0.5f), wall_colour, 0.9f);
-	add_box(walls_mesh, glm::vec3(-room_half_size, wall_centre_height, (window_z_end + outer_extent) * 0.5f), glm::vec3(wall_half_thickness, wall_centre_height, (outer_extent - window_z_end) * 0.5f), wall_colour, 0.9f);
+	add_box(walls_mesh, glm::vec3(-room_half_size, wall_centre_height, (-inner_extent + window_z_start) * 0.5f), glm::vec3(wall_half_thickness, wall_centre_height, (window_z_start + inner_extent) * 0.5f), wall_colour, 0.9f);
+	add_box(walls_mesh, glm::vec3(-room_half_size, wall_centre_height, (window_z_end + inner_extent) * 0.5f), glm::vec3(wall_half_thickness, wall_centre_height, (inner_extent - window_z_end) * 0.5f), wall_colour, 0.9f);
 	add_box(walls_mesh, glm::vec3(-room_half_size, window_bottom * 0.5f, (window_z_start + window_z_end) * 0.5f), glm::vec3(wall_half_thickness, window_bottom * 0.5f, (window_z_end - window_z_start) * 0.5f), wall_colour, 0.9f);
 	add_box(walls_mesh, glm::vec3(-room_half_size, (window_top + room_height) * 0.5f, (window_z_start + window_z_end) * 0.5f), glm::vec3(wall_half_thickness, (room_height - window_top) * 0.5f, (window_z_end - window_z_start) * 0.5f), wall_colour, 0.9f);
 	return walls_mesh;

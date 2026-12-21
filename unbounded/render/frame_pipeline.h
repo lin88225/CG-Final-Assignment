@@ -19,7 +19,6 @@ class DoorPortal;
 struct RenderToggles {
 	bool ambient_occlusion_enabled = true;
 	bool bloom_enabled = true;
-	bool ps1_effects_enabled = true;
 	int debug_view = 0;
 };
 
@@ -66,8 +65,8 @@ public:
 	void release();
 
 	GpuMesh &trail_mark_mesh() { return trail_marks; }
-	int internal_width = 640;
-	int internal_height = 480;
+	int internal_width = 960;
+	int internal_height = 720;
 
 private:
 	void end_profiled_pass(const char *pass_name);

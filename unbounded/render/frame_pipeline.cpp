@@ -727,7 +727,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	}
 
 	end_profiled_pass("bloom");
-	// Pass 8: tone map and PS1 output at window size
+	// Pass 8: tone map and output at window size
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glViewport(0, 0, window_width, window_height);
 	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -746,7 +746,6 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 	set_uniform(final_output_program, "exposure", world.exposure);
 	set_uniform(final_output_program, "bloom_strength", 0.4f);
 	set_uniform(final_output_program, "bloom_enabled", frame_inputs.toggles.bloom_enabled ? 1.0f : 0.0f);
-	set_uniform(final_output_program, "ps1_effects_enabled", frame_inputs.toggles.ps1_effects_enabled ? 1.0f : 0.0f);
 	set_uniform(final_output_program, "fade_colour", frame_inputs.fade_colour);
 	set_uniform(final_output_program, "fade_amount", frame_inputs.fade_amount);
 	set_uniform(final_output_program, "debug_view", frame_inputs.toggles.debug_view);

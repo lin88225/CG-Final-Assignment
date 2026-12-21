@@ -12,6 +12,13 @@ struct LandmarkLine {
 	std::string text;
 };
 
+// Line said once when player walks close to any prop of a kind, such as a gravestone
+struct PropLine {
+	std::string prop_name;
+	float trigger_radius;
+	std::string text;
+};
+
 // Everything character says in one world, matched to WorldDefinition by world_name
 struct WorldDialogue {
 	std::string world_name;
@@ -25,6 +32,7 @@ struct WorldDialogue {
 	std::string idle_line_before_door;
 	std::string idle_line_with_door;
 	std::vector<LandmarkLine> landmark_lines;
+	std::vector<PropLine> prop_lines;
 };
 
 // Name shown on bubble tag, change to name your own character

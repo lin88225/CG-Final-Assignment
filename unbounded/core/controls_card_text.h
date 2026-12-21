@@ -31,7 +31,6 @@ inline ControlsCardContent build_controls_card_content()
 		"J: denoise",
 		"O: SSAO",
 		"B: bloom",
-		"P: PS1 look",
 		"V: debug view",
 		"M: mute steps",
 		"N: next world",

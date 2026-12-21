@@ -18,6 +18,13 @@ void main()
 	if (particle_style == 3) {
 		// Petal is a leaf shape
 		if (abs(particle_uv.y) > 1.0 - particle_uv.x * particle_uv.x) discard;
+	} else if (particle_style == 2) {
+		// Snow is a small plus made of blocks, centre solid and arms softer
+		ivec2 block = ivec2(floor((particle_uv * 0.5 + 0.5) * 3.0));
+		bool centre_block = block.x == 1 && block.y == 1;
+		bool arm_block = (block.x == 1) != (block.y == 1);
+		if (!centre_block && !arm_block) discard;
+		coverage *= centre_block ? 0.9 : 0.55;
 	} else if (dot(particle_uv, particle_uv) > 1.0) {
 		discard;
 	}

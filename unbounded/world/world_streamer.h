@@ -54,6 +54,9 @@ public:
 	// Pushes a circle of given radius out of solid props, sideways only so player slides round them
 	glm::vec3 push_out_of_props(glm::vec3 local_position, float body_radius) const;
 
+	// True when a placed prop of this name stands within radius of a point, sideways distance only
+	bool is_near_prop(const std::string &prop_name, glm::vec3 local_position, float radius) const;
+
 	// Sends changed instance lists to GPU, call once per frame before drawing
 	void upload_instances();
 

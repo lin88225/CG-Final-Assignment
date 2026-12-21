@@ -11,7 +11,6 @@ const float characters_per_second = 34.0f;
 const float sentence_end_pause_seconds = 0.3f;
 const float comma_pause_seconds = 0.12f;
 const float idle_seconds_before_hint = 11.0f;
-const float idle_hint_repeat_seconds = 40.0f;
 
 }
 
@@ -53,9 +52,11 @@ void DialogueDirector::on_enter_world(const std::string &world_name, bool is_rep
 	walk_line_said = false;
 	door_line_said = false;
 	seconds_standing_still = 0.0f;
-	seconds_until_idle_hint_allowed = 0.0f;
+	idle_line_before_door_said = false;
+	idle_line_with_door_said = false;
 	// Spot hints are for first visit only
 	landmark_line_said.assign(active_script ? active_script->landmark_lines.size() : 0, is_repeat_visit);
+	prop_line_said.assign(active_script ? active_script->prop_lines.size() : 0, is_repeat_visit);
 	if (!active_script) return;
 	const std::vector<std::string> &arrival_lines = is_repeat_visit && !active_script->repeat_arrival_lines.empty()
 		? active_script->repeat_arrival_lines : active_script->arrival_lines;
@@ -104,7 +105,6 @@ void DialogueDirector::update(float delta_seconds, const DialogueSituation &situ
 	// Hint triggers, checked before typing so a new line can start this frame
 	if (active_script) {
 		seconds_standing_still = situation.player_is_moving ? 0.0f : seconds_standing_still + delta_seconds;
-		seconds_until_idle_hint_allowed -= delta_seconds;
 		bool bubble_is_free = current_line_phase == LinePhase::empty && queued_lines.empty();
 
 		for (size_t landmark_index = 0; landmark_index < active_script->landmark_lines.size(); ++landmark_index) {
@@ -117,6 +117,15 @@ void DialogueDirector::update(float delta_seconds, const DialogueSituation &situ
 				bubble_is_free = false;
 			}
 		}
+		for (size_t prop_line_index = 0; prop_line_index < active_script->prop_lines.size(); ++prop_line_index) {
+			const PropLine &prop_line = active_script->prop_lines[prop_line_index];
+			if (prop_line_said[prop_line_index] || !bubble_is_free || !situation.is_near_prop) continue;
+			if (situation.is_near_prop(prop_line.prop_name, prop_line.trigger_radius)) {
+				prop_line_said[prop_line_index] = true;
+				say(prop_line.text);
+				bubble_is_free = false;
+			}
+		}
 		if (situation.exit_door_rising && !door_line_said) {
 			door_line_said = true;
 			say(active_script->door_appears_line);
@@ -126,8 +135,10 @@ void DialogueDirector::update(float delta_seconds, const DialogueSituation &situ
 			say(active_script->after_walk_line);
 			bubble_is_free = false;
 		}
-		if (seconds_standing_still > idle_seconds_before_hint && seconds_until_idle_hint_allowed <= 0.0f && bubble_is_free) {
-			seconds_until_idle_hint_allowed = idle_hint_repeat_seconds;
+		// Each idle line is said once, standing still again stays quiet
+		bool &idle_line_said = situation.exit_door_visible ? idle_line_with_door_said : idle_line_before_door_said;
+		if (seconds_standing_still > idle_seconds_before_hint && !idle_line_said && bubble_is_free) {
+			idle_line_said = true;
 			say(situation.exit_door_visible ? active_script->idle_line_with_door : active_script->idle_line_before_door);
 		}
 	}

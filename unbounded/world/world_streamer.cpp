@@ -618,6 +618,24 @@ glm::vec3 WorldStreamer::push_out_of_props(glm::vec3 local_position, float body_
 	return local_position;
 }
 
+bool WorldStreamer::is_near_prop(const std::string &prop_name, glm::vec3 local_position, float radius) const
+{
+	if (!catalogue) return false;
+	int wanted_index = catalogue->index_of(prop_name);
+	if (wanted_index < 0) return false;
+	for (const auto &world_chunk : chunk_list) {
+		glm::vec3 chunk_offset = chunk_local_offset(*world_chunk);
+		glm::vec2 chunk_centre_gap(chunk_offset.x + chunk_size * 0.5f - local_position.x, chunk_offset.z + chunk_size * 0.5f - local_position.z);
+		if (glm::length(chunk_centre_gap) > chunk_size + radius) continue;
+		for (const ChunkPropPlacement &placement : world_chunk->placements) {
+			if (placement.prop_index != wanted_index) continue;
+			glm::vec3 prop_position = chunk_offset + placement.chunk_relative_position;
+			if (glm::length(glm::vec2(local_position.x - prop_position.x, local_position.z - prop_position.z)) < radius) return true;
+		}
+	}
+	return false;
+}
+
 int WorldStreamer::prop_for_chunk_distance(int prop_index, const WorldChunk &world_chunk) const
 {
 	int distant_index = catalogue->at(prop_index).distant_variant_index;

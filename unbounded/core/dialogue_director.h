@@ -5,6 +5,7 @@
 #include <world/dialogue_lines.h>
 
 #include <deque>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,8 @@ struct DialogueSituation {
 	bool exit_door_rising = false;
 	float walked_distance = 0.0f;
 	bool transition_running = false;
+	// Asks whether a prop of this name stands within a distance of her, left empty when worlds have no props
+	std::function<bool(const std::string &, float)> is_near_prop;
 };
 
 // Decides when character speaks and types each line out letter by letter
@@ -52,12 +55,14 @@ private:
 	float punctuation_pause_left = 0.0f;
 	int last_typed_character_count = 0;
 
-	// Per world visit flags so each hint fires once, idle hint may repeat after a long pause
+	// Per world visit flags so every popup fires once
 	std::vector<bool> landmark_line_said;
+	std::vector<bool> prop_line_said;
+	bool idle_line_before_door_said = false;
+	bool idle_line_with_door_said = false;
 	bool walk_line_said = false;
 	bool door_line_said = false;
 	float seconds_standing_still = 0.0f;
-	float seconds_until_idle_hint_allowed = 0.0f;
 };
 
 #endif

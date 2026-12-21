@@ -50,6 +50,7 @@ std::vector<WorldDialogue> build_dialogue_script()
 	snow_dialogue.door_appears_line = "Door. Between the pines.";
 	snow_dialogue.idle_line_before_door = "Too cold to stand around.";
 	snow_dialogue.idle_line_with_door = "The door's over there. I'm not staying in this.";
+	snow_dialogue.prop_lines = { { "gravestone", 2.2f, "A grave. The name's worn right off." } };
 	script.push_back(snow_dialogue);
 
 	WorldDialogue flower_dialogue;

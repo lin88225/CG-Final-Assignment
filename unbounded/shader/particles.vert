@@ -35,6 +35,11 @@ void main()
 	if (particle_style == 3) { fall_speed = 0.8; quad_half_size = vec2(0.05, 0.03); drift = wind_direction * 1.2 + vec3(sin(time_seconds + random_base.y * 20.0), 0.0, 0.0) * 0.6; }
 	if (particle_style == 4) { fall_speed = 0.05; quad_half_size = vec2(0.015, 0.015); drift = vec3(sin(time_seconds * 0.3 + random_base.x * 40.0), cos(time_seconds * 0.4 + random_base.y * 30.0), 0.0) * 0.3; }
 	fall_speed *= 0.75 + 0.5 * random_base.y;
+	// Flakes come in many sizes, most small and a few big, like soft crosses seen at different distances
+	if (particle_style == 2) {
+		float size_random = hash_to_unit(particle_id * 5u + 11u);
+		quad_half_size *= 0.8 + 3.2 * size_random * size_random * size_random;
+	}
 
 	vec3 travelled = drift * time_seconds - vec3(0.0, fall_speed * time_seconds, 0.0);
 	vec3 base_position = random_base * box_size + travelled;
