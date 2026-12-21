@@ -159,26 +159,17 @@ glm::vec3 water_ripple_normal(glm::vec2 local_xz, float view_distance, const Tra
 {
 	const float water_wave_unit = 6.2831853f / 256.0f;
 	float time_seconds = frame_settings.time_seconds;
-	// Same low poly facets as sky_common.glsl, flat triangles half a metre across that blend to smooth far away
-	const float water_facet_size = 0.5f;
-	glm::vec2 true_xz = local_xz + frame_settings.water_world_offset;
-	glm::vec2 facet_position = true_xz / water_facet_size;
-	glm::vec2 facet_cell = glm::floor(facet_position);
-	glm::vec2 inside_cell = facet_position - facet_cell;
-	glm::vec2 triangle_centre = inside_cell.x + inside_cell.y > 1.0f ? glm::vec2(2.0f / 3.0f) : glm::vec2(1.0f / 3.0f);
-	glm::vec2 faceted_xz = (facet_cell + triangle_centre) * water_facet_size;
-	glm::vec2 world_xz = glm::mix(faceted_xz, true_xz, smooth_step_between(16.0f, 40.0f, view_distance));
+	glm::vec2 world_xz = local_xz + frame_settings.water_world_offset;
 	glm::vec2 slope(
-		0.018f * std::cos(world_xz.x * 69.0f * water_wave_unit + time_seconds * 1.1f) + 0.01f * std::cos(world_xz.x * 126.0f * water_wave_unit + world_xz.y * 53.0f * water_wave_unit + time_seconds * 1.7f),
-		0.018f * std::cos(world_xz.y * 77.0f * water_wave_unit + time_seconds * 0.9f) + 0.01f * std::cos(world_xz.y * 110.0f * water_wave_unit - world_xz.x * 45.0f * water_wave_unit + time_seconds * 1.5f));
+		0.018f * std::cos(world_xz.x * 69.0f * water_wave_unit + time_seconds * 1.1f),
+		0.018f * std::cos(world_xz.y * 77.0f * water_wave_unit + time_seconds * 0.9f));
 	float chop_strength = 1.0f - smooth_step_between(8.0f, 30.0f, view_distance);
 	if (chop_strength > 0.0f) {
-		glm::vec2 texel_xz = world_xz;
-		glm::vec2 streak_slope = water_noise_slope(texel_xz * glm::vec2(0.75f, 2.5f) + glm::vec2(time_seconds * 0.3f, time_seconds * 0.08f), 192, 640);
-		glm::vec2 cross_slope = water_noise_slope(texel_xz * glm::vec2(3.0f, 2.25f) - glm::vec2(time_seconds * 0.5f, time_seconds * 0.6f), 768, 576);
-		slope += (streak_slope * glm::vec2(0.75f, 2.5f) * 0.07f + cross_slope * glm::vec2(3.0f, 2.25f) * 0.018f) * chop_strength;
+		glm::vec2 streak_slope = water_noise_slope(world_xz * glm::vec2(0.25f, 1.0f) + glm::vec2(time_seconds * 0.1f, time_seconds * 0.03f), 64, 256);
+		glm::vec2 cross_slope = water_noise_slope(world_xz * glm::vec2(1.0f, 0.75f) - glm::vec2(time_seconds * 0.2f, time_seconds * 0.25f), 256, 192);
+		slope += (streak_slope * glm::vec2(0.25f, 1.0f) * 0.2f + cross_slope * glm::vec2(1.0f, 0.75f) * 0.05f) * chop_strength;
 	}
-	slope += water_wake_slope(world_xz - frame_settings.water_world_offset, frame_settings);
+	slope += water_wake_slope(local_xz, frame_settings);
 	return glm::normalize(glm::vec3(-slope.x, 1.0f, -slope.y));
 }
 

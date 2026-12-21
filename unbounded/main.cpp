@@ -40,8 +40,8 @@ namespace {
 // Window and internal resolution the scene is drawn at
 int window_width = 1024;
 int window_height = 768;
-const int internal_width = 960;
-const int internal_height = 720;
+const int internal_width = 800;
+const int internal_height = 600;
 const float field_of_view_degrees = 60.0f;
 
 enum class TransitionPhase { none, fading_out, fading_in };

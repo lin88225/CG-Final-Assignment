@@ -148,32 +148,21 @@ vec2 water_wake_slope(vec2 local_xz)
 	return slope_sum;
 }
 
-const float water_facet_size = 0.5;
-
 vec3 water_ripple_normal(vec2 local_xz, float time_seconds, float view_distance)
 {
-	// Low poly water: surface is cut into flat triangles half a metre across, each one takes the slope at its own centre
-	// Far away, where facets shrink below a screen pixel, they blend back to smooth so nothing shimmers
-	vec2 true_xz = local_xz + water_world_offset;
-	vec2 facet_position = true_xz / water_facet_size;
-	vec2 facet_cell = floor(facet_position);
-	vec2 inside_cell = facet_position - facet_cell;
-	vec2 triangle_centre = inside_cell.x + inside_cell.y > 1.0 ? vec2(2.0 / 3.0) : vec2(1.0 / 3.0);
-	vec2 faceted_xz = (facet_cell + triangle_centre) * water_facet_size;
-	vec2 world_xz = mix(faceted_xz, true_xz, smoothstep(16.0, 40.0, view_distance));
+	// Low detail water: only broad swells and soft long streaks, no fine ripples, so it reads as simple and smooth
+	vec2 world_xz = local_xz + water_world_offset;
 	vec2 slope = vec2(
-		0.018 * cos(world_xz.x * 69.0 * water_wave_unit + time_seconds * 1.1) + 0.01 * cos(world_xz.x * 126.0 * water_wave_unit + world_xz.y * 53.0 * water_wave_unit + time_seconds * 1.7),
-		0.018 * cos(world_xz.y * 77.0 * water_wave_unit + time_seconds * 0.9) + 0.01 * cos(world_xz.y * 110.0 * water_wave_unit - world_xz.x * 45.0 * water_wave_unit + time_seconds * 1.5));
-	// Chop adds streaks and cross ripples, fades out by 30 m
+		0.018 * cos(world_xz.x * 69.0 * water_wave_unit + time_seconds * 1.1),
+		0.018 * cos(world_xz.y * 77.0 * water_wave_unit + time_seconds * 0.9));
+	// Chop fades out by 30 m. Scales give whole cells per 256 m
 	float chop_strength = 1.0 - smoothstep(8.0, 30.0, view_distance);
 	if (chop_strength > 0.0) {
-		vec2 texel_xz = world_xz;
-		// Long streaks across wind, then short cross ripples, both drift with time. Scales give whole cells per 256 m
-		vec2 streak_slope = water_noise_slope(texel_xz * vec2(0.75, 2.5) + vec2(time_seconds * 0.3, time_seconds * 0.08), ivec2(192, 640));
-		vec2 cross_slope = water_noise_slope(texel_xz * vec2(3.0, 2.25) - vec2(time_seconds * 0.5, time_seconds * 0.6), ivec2(768, 576));
-		slope += (streak_slope * vec2(0.75, 2.5) * 0.07 + cross_slope * vec2(3.0, 2.25) * 0.018) * chop_strength;
+		vec2 streak_slope = water_noise_slope(world_xz * vec2(0.25, 1.0) + vec2(time_seconds * 0.1, time_seconds * 0.03), ivec2(64, 256));
+		vec2 cross_slope = water_noise_slope(world_xz * vec2(1.0, 0.75) - vec2(time_seconds * 0.2, time_seconds * 0.25), ivec2(256, 192));
+		slope += (streak_slope * vec2(0.25, 1.0) * 0.2 + cross_slope * vec2(1.0, 0.75) * 0.05) * chop_strength;
 	}
-	slope += water_wake_slope(world_xz - water_world_offset);
+	slope += water_wake_slope(local_xz);
 	return normalize(vec3(-slope.x, 1.0, -slope.y));
 }
 

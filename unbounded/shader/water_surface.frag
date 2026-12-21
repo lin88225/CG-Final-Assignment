@@ -57,9 +57,9 @@ void main()
 	vec3 march_direction = mat3(view_matrix) * reflected_direction;
 	vec3 reflected_colour = fog_colour;
 	float step_length = 0.25;
-	for (int step_index = 0; step_index < 20; ++step_index) {
+	for (int step_index = 0; step_index < 14; ++step_index) {
 		march_position += march_direction * step_length;
-		step_length *= 1.18;
+		step_length *= 1.28;
 		vec2 march_screen = project_to_screen(march_position);
 		bool left_screen = any(lessThan(march_screen, vec2(0.0))) || any(greaterThan(march_screen, vec2(1.0)));
 		if (left_screen || march_position.z > -0.05) {

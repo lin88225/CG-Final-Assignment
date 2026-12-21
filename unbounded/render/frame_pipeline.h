@@ -65,8 +65,8 @@ public:
 	void release();
 
 	GpuMesh &trail_mark_mesh() { return trail_marks; }
-	int internal_width = 960;
-	int internal_height = 720;
+	int internal_width = 800;
+	int internal_height = 600;
 
 private:
 	void end_profiled_pass(const char *pass_name);
