@@ -33,8 +33,8 @@ struct ControlsCardContent {
 	float time_seconds = 0.0f;
 };
 
-// Speech bubble in style of a cosy life sim: stepped pillow shape, tilted name tag and bobbing arrow
-// Drawn on a coarse ui pixel grid so it matches low resolution scene underneath
+// Speech bubble in style of a cosy life sim: smooth pillow shape, tilted name tag and bobbing arrow
+// Text is drawn on a coarse ui pixel grid so it matches low resolution scene underneath
 class DialogueBubble {
 public:
 	void initialise();
@@ -56,6 +56,8 @@ private:
 		glm::vec4 colour;
 	};
 	void add_rectangle(glm::vec2 top_left, glm::vec2 size, glm::vec4 colour);
+	// One horizontal span in ui units whose two ends fade over a window pixel
+	void add_feathered_row(float left, float right, float top, float height, glm::vec4 colour);
 	void add_pillow_rows(glm::vec2 top_left, glm::vec2 size, float pop_scale, glm::vec4 colour);
 	void add_name_tag(const std::string &tag_text, glm::vec2 top_left, glm::vec4 tag_colour);
 	void submit_vertices(int framebuffer_width, int framebuffer_height);

@@ -182,14 +182,40 @@ void DialogueBubble::submit_vertices(int framebuffer_width, int framebuffer_heig
 	glDisable(GL_BLEND);
 }
 
+void DialogueBubble::add_feathered_row(float left, float right, float top, float height, glm::vec4 colour)
+{
+	// Each end fades over one window pixel, so edge is smooth and carries no stair steps
+	float feather = 1.0f / ui_pixel_size;
+	float inner_left = left + feather * 0.5f;
+	float inner_right = right - feather * 0.5f;
+	if (inner_right <= inner_left) return;
+	glm::vec4 clear_colour(colour.r, colour.g, colour.b, 0.0f);
+	auto add_gradient_quad = [&](float quad_left, float quad_right, glm::vec4 left_colour, glm::vec4 right_colour) {
+		glm::vec2 top_left_corner = glm::vec2(quad_left, top) * ui_pixel_size;
+		glm::vec2 bottom_right_corner = glm::vec2(quad_right, top + height) * ui_pixel_size;
+		glm::vec2 top_right_corner(bottom_right_corner.x, top_left_corner.y);
+		glm::vec2 bottom_left_corner(top_left_corner.x, bottom_right_corner.y);
+		ui_vertices.insert(ui_vertices.end(), {
+			{ top_left_corner, left_colour }, { top_right_corner, right_colour }, { bottom_right_corner, right_colour },
+			{ top_left_corner, left_colour }, { bottom_right_corner, right_colour }, { bottom_left_corner, left_colour } });
+	};
+	add_gradient_quad(left - feather * 0.5f, inner_left, clear_colour, colour);
+	add_gradient_quad(inner_left, inner_right, colour, colour);
+	add_gradient_quad(inner_right, right + feather * 0.5f, colour, clear_colour);
+}
+
 void DialogueBubble::add_pillow_rows(glm::vec2 top_left, glm::vec2 size, float pop_scale, glm::vec4 colour)
 {
-	// Pillow shape, one span per pixel row: rounded corners, pinched sides and sagging top and bottom edges
-	int shown_width = static_cast<int>(size.x);
-	int shown_height = static_cast<int>(size.y);
+	// Pillow shape, one span per window pixel row: rounded corners, pinched sides and sagging top and bottom edges
+	float shown_width = size.x;
+	float shown_height = size.y;
 	float scaled_radius = corner_radius * pop_scale;
-	for (int row_index = 0; row_index < shown_height; ++row_index) {
-		float row_centre = row_index + 0.5f;
+	float row_height = 1.0f / ui_pixel_size;
+	int row_count = static_cast<int>(std::ceil(shown_height * ui_pixel_size));
+	for (int row_index = 0; row_index < row_count; ++row_index) {
+		float row_top = row_index * row_height;
+		float row_bottom = std::min((row_index + 1) * row_height, shown_height);
+		float row_centre = (row_top + row_bottom) * 0.5f;
 		float distance_from_edge = std::min(row_centre, shown_height - row_centre);
 		float corner_inset = 0.0f;
 		if (distance_from_edge < scaled_radius) {
@@ -201,10 +227,9 @@ void DialogueBubble::add_pillow_rows(glm::vec2 top_left, glm::vec2 size, float p
 		// Top and bottom edge sag: column is inside only where its sag is less than distance from edge
 		float sag_limit = std::sqrt(std::clamp(distance_from_edge / (edge_sag * pop_scale + 1e-3f), 0.0f, 1.0f));
 		float sag_inset = shown_width * 0.5f * (1.0f - sag_limit);
-		float total_inset = std::round(std::max(corner_inset + pinch_inset, sag_inset));
-		float span_width = shown_width - 2.0f * total_inset;
-		if (span_width <= 0.0f) continue;
-		add_rectangle(top_left + glm::vec2(total_inset, row_index), glm::vec2(span_width, 1.0f), colour);
+		float total_inset = std::max(corner_inset + pinch_inset, sag_inset);
+		if (shown_width - 2.0f * total_inset <= 0.0f) continue;
+		add_feathered_row(top_left.x + total_inset, top_left.x + shown_width - total_inset, top_left.y + row_top, row_bottom - row_top, colour);
 	}
 }
 
@@ -214,11 +239,16 @@ void DialogueBubble::add_name_tag(const std::string &tag_text, glm::vec2 top_lef
 	const float tag_shear = 0.22f;
 	int tag_width = measure_text_width(tag_text) + 22;
 	float tag_radius = tag_height * 0.5f;
-	for (int row_index = 0; row_index < tag_height; ++row_index) {
-		float circle_offset = std::fabs(row_index + 0.5f - tag_radius);
-		float end_inset = std::round(tag_radius - std::sqrt(std::max(0.0f, tag_radius * tag_radius - circle_offset * circle_offset)));
-		float row_shift = std::round((row_index - tag_radius) * -tag_shear);
-		add_rectangle(top_left + glm::vec2(end_inset + row_shift, row_index), glm::vec2(tag_width - 2.0f * end_inset, 1.0f), tag_colour);
+	float row_height = 1.0f / ui_pixel_size;
+	int row_count = static_cast<int>(std::ceil(tag_height * ui_pixel_size));
+	for (int row_index = 0; row_index < row_count; ++row_index) {
+		float row_top = row_index * row_height;
+		float row_bottom = std::min((row_index + 1) * row_height, static_cast<float>(tag_height));
+		float row_centre = (row_top + row_bottom) * 0.5f;
+		float circle_offset = std::fabs(row_centre - tag_radius);
+		float end_inset = tag_radius - std::sqrt(std::max(0.0f, tag_radius * tag_radius - circle_offset * circle_offset));
+		float row_shift = (row_centre - tag_radius) * -tag_shear;
+		add_feathered_row(top_left.x + end_inset + row_shift, top_left.x + tag_width - end_inset + row_shift, top_left.y + row_top, row_bottom - row_top, tag_colour);
 	}
 	add_text(tag_text, static_cast<int>(tag_text.size()), top_left + glm::vec2(11.0f, 1.0f), name_text_cream, tag_shear);
 }
