@@ -771,7 +771,8 @@ void add_round_top_panel(MeshData &target_mesh, glm::vec3 bottom_centre, glm::ve
 void add_arched_alcove(MeshData &target_mesh, glm::vec3 bottom_centre, glm::vec3 right_axis, glm::vec3 out_of_wall_axis,
 	float half_width, float straight_height, glm::vec3 frame_colour, glm::vec3 shadow_colour)
 {
-	add_round_top_panel(target_mesh, bottom_centre - out_of_wall_axis * 0.01f, right_axis, half_width, straight_height, 10, shadow_colour);
+	// Backing panel stands 2 cm clear of wall surface, sitting flush with it made the two fight for the same pixels
+	add_round_top_panel(target_mesh, bottom_centre + out_of_wall_axis * 0.01f, right_axis, half_width, straight_height, 10, shadow_colour);
 	glm::vec3 frame_centre = bottom_centre + glm::vec3(0.0f, straight_height, 0.0f) + out_of_wall_axis * 0.08f;
 	add_arch_ring(target_mesh, frame_centre, right_axis, out_of_wall_axis, half_width, half_width + 0.22f, 0.08f, 10, frame_colour, 0.5f);
 	for (float side_sign : { -1.0f, 1.0f }) {
@@ -798,16 +799,16 @@ MeshData build_pool_room_dressing(int variant_index)
 		for (float arch_z : { 3.6f, 12.4f }) {
 			add_arched_wall(dressing_mesh, arch_z, tile_colour);
 		}
-		// Low tiled step along foot of right wall
-		add_box(dressing_mesh, glm::vec3(3.75f, 0.12f, 12.0f), glm::vec3(0.25f, 0.12f, 3.4f), tile_colour * 0.97f, 0.5f);
+		// Low tiled step along foot of right wall, buried 10 cm into it so no face shares the wall plane
+		add_box(dressing_mesh, glm::vec3(3.85f, 0.12f, 12.0f), glm::vec3(0.25f, 0.12f, 3.4f), tile_colour * 0.97f, 0.5f);
 	} else if (variant_index == 1) {
 		// Stairs climb out of water onto ledge and up along left wall to a dark doorway
 		const int step_count = 6;
 		for (int step_index = 0; step_index < step_count; ++step_index) {
 			float step_top = 0.4f + 0.3f * (step_index + 1);
 			float step_start_z = 8.6f + 0.55f * step_index;
-			add_box(dressing_mesh, glm::vec3(-3.4f, (step_top - 0.5f) * 0.5f, step_start_z + 0.275f + (16.0f - step_start_z - 0.55f) * 0.5f),
-				glm::vec3(0.6f, (step_top + 0.5f) * 0.5f, 0.275f + (16.0f - step_start_z - 0.55f) * 0.5f), tile_colour, 0.5f);
+			add_box(dressing_mesh, glm::vec3(-3.45f, (step_top - 0.5f) * 0.5f, step_start_z + 0.275f + (16.0f - step_start_z - 0.55f) * 0.5f),
+				glm::vec3(0.65f, (step_top + 0.5f) * 0.5f, 0.275f + (16.0f - step_start_z - 0.55f) * 0.5f), tile_colour, 0.5f);
 		}
 		// Two steps down from ledge into water, so stairs seem to rise from pool
 		add_box(dressing_mesh, glm::vec3(-2.35f, 0.13f, 6.0f), glm::vec3(0.25f, 0.13f, 1.2f), tile_colour, 0.5f);
