@@ -374,9 +374,23 @@ void FramePipeline::draw_world_geometry(const FrameInputs &frame_inputs, const S
 		int prop_index = frame_inputs.catalogue->index_of(door_part_names[part_index]);
 		CatalogueProp &door_prop = frame_inputs.catalogue->at(prop_index);
 		if (is_shadow_pass && !door_prop.material.casts_shadow) continue;
-		door_prop.gpu_mesh.set_instances(*door_part_instances[part_index]);
 		bind_material(door_prop.material);
-		door_prop.gpu_mesh.draw_instances();
+		if (part_index == 1 && !is_shadow_pass) {
+			// Each leaf needs its own doorway plane
+			size_t instance_index = 0;
+			for (const DoorPortal *door : frame_inputs.doors) {
+				if (!door->is_visible()) continue;
+				glUniform1f(glGetUniformLocation(scene_program.program_id, "portal_enabled"), 1.0f);
+				glUniform4fv(glGetUniformLocation(scene_program.program_id, "portal_plane"), 1, glm::value_ptr(door->doorway_plane()));
+				glUniform3fv(glGetUniformLocation(scene_program.program_id, "eye_position"), 1, glm::value_ptr(frame_inputs.camera_position));
+				door_prop.gpu_mesh.set_instances({ (*door_part_instances[part_index])[instance_index++] });
+				door_prop.gpu_mesh.draw_instances();
+			}
+			glUniform1f(glGetUniformLocation(scene_program.program_id, "portal_enabled"), 0.0f);
+		} else {
+			door_prop.gpu_mesh.set_instances(*door_part_instances[part_index]);
+			door_prop.gpu_mesh.draw_instances();
+		}
 	}
 }
 

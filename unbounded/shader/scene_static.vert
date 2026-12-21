@@ -19,6 +19,10 @@ uniform float vertex_snap_enabled;
 // Footsteps through flowers as local x and z
 uniform vec2 bend_marks[128];
 uniform int bend_mark_count;
+// Set for door leaf only, plane of its doorway
+uniform float portal_enabled;
+uniform vec4 portal_plane;
+uniform vec3 eye_position;
 
 out vec3 world_position;
 out vec3 world_normal;
@@ -50,6 +54,16 @@ void main()
 		}
 		placed_position.y = mix(placed_position.y, instance_matrix_column_3.y + 0.04, flatten_amount * 0.9);
 		placed_position.xz += push_direction * flatten_amount * 0.12;
+	}
+
+	// Slide points behind doorway along view ray to just in front of black panel, screen position is unchanged
+	if (portal_enabled > 0.5) {
+		float point_side = dot(portal_plane.xyz, placed_position.xyz) + portal_plane.w;
+		float eye_side = dot(portal_plane.xyz, eye_position) + portal_plane.w;
+		if (point_side < 0.0 && eye_side > 0.0) {
+			float target_side = max(point_side * 0.012, -0.015);
+			placed_position.xyz = eye_position + (placed_position.xyz - eye_position) * ((target_side - eye_side) / (point_side - eye_side));
+		}
 	}
 
 	world_position = placed_position.xyz;

@@ -11,7 +11,7 @@ const float door_half_width = 0.55f;
 const float rise_duration_seconds = 1.6f;
 const float open_duration_seconds = 0.9f;
 const float sink_duration_seconds = 1.8f;
-const float open_trigger_distance = 2.4f;
+const float open_trigger_distance = 1.1f;
 
 // Ease so door swings with weight
 float smooth_step_unit(float value)
@@ -60,6 +60,35 @@ bool DoorPortal::player_inside_opening(glm::vec3 player_position) const
 {
 	glm::vec3 door_space_position = to_door_space(player_position);
 	return std::fabs(door_space_position.x) < door_half_width && std::fabs(door_space_position.z) < 1.2f;
+}
+
+glm::vec3 DoorPortal::block_movement(glm::vec3 previous_position, glm::vec3 proposed_position) const
+{
+	const float blocked_half_width = 0.75f, blocked_half_depth = 0.2f;
+	if (state == DoorState::hidden || state == DoorState::rising || state == DoorState::sinking) return proposed_position;
+	glm::vec3 previous_local = to_door_space(previous_position);
+	glm::vec3 proposed_local = to_door_space(proposed_position);
+	bool crosses_plane = previous_local.z * proposed_local.z < 0.0f;
+	bool inside_box = std::fabs(proposed_local.x) < blocked_half_width && std::fabs(proposed_local.z) < blocked_half_depth;
+	// Fast step can jump over box, so crossing within width counts too
+	if (!inside_box && !(crosses_plane && std::fabs(proposed_local.x) < blocked_half_width)) return proposed_position;
+	bool front_entry = is_open() && open_amount > 0.6f && previous_local.z > 0.0f && std::fabs(proposed_local.x) < door_half_width;
+	if (front_entry) return proposed_position;
+	if (std::fabs(previous_local.z) >= blocked_half_depth) {
+		proposed_local.z = previous_local.z > 0.0f ? blocked_half_depth : -blocked_half_depth;
+	} else {
+		proposed_local.x = previous_local.x > 0.0f ? blocked_half_width : -blocked_half_width;
+	}
+	float cosine_yaw = std::cos(facing_yaw), sine_yaw = std::sin(facing_yaw);
+	glm::vec3 corrected_position = ground_position + glm::vec3(cosine_yaw * proposed_local.x + sine_yaw * proposed_local.z, 0.0f, -sine_yaw * proposed_local.x + cosine_yaw * proposed_local.z);
+	corrected_position.y = proposed_position.y;
+	return corrected_position;
+}
+
+glm::vec4 DoorPortal::doorway_plane() const
+{
+	glm::vec3 front_normal(std::sin(facing_yaw), 0.0f, std::cos(facing_yaw));
+	return glm::vec4(front_normal, -glm::dot(front_normal, ground_position));
 }
 
 bool DoorPortal::update(float delta_seconds, glm::vec3 player_position)
@@ -138,5 +167,6 @@ glm::mat4 DoorPortal::leaf_matrix() const
 
 glm::mat4 DoorPortal::light_matrix() const
 {
-	return glm::scale(frame_matrix(), glm::vec3(std::max(open_amount, 0.001f), 1.0f, 1.0f));
+	// Whole opening is dark from start, leaf swinging is what reveals it
+	return frame_matrix();
 }

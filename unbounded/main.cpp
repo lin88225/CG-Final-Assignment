@@ -412,7 +412,14 @@ void update_player(float delta_seconds)
 		proposed_position = application.world_streamer.clamp_to_walkable_area(proposed_position);
 	}
 	proposed_position = application.world_streamer.push_out_of_props(proposed_position, 0.3f);
+	for (const DoorPortal *door : { &application.exit_door, &application.entry_door }) {
+		proposed_position = door->block_movement(previous_position, proposed_position);
+	}
 	proposed_position.y = application.world_streamer.ground_height_at(proposed_position.x, proposed_position.z);
+	// Stairs: glide down a ramp through tread centres, stepping height felt jerky
+	if (current_world().descent_rise_per_metre > 0.0f) {
+		proposed_position.y = current_world().ground_level + current_world().descent_rise_per_metre * proposed_position.z;
+	}
 	application.player_position = proposed_position;
 
 	glm::vec3 horizontal_step = proposed_position - previous_position;
@@ -421,6 +428,7 @@ void update_player(float delta_seconds)
 	if (step_length > 0.0f) {
 		// Marks sit on surface, so wading steps leave rings on water instead of under it
 		glm::vec3 mark_position = proposed_position;
+		mark_position.y = application.world_streamer.ground_height_at(proposed_position.x, proposed_position.z);
 		if (current_world().standing_water_depth > 0.0f) mark_position.y = application.standing_water_level;
 		application.trace_trail.record_step(mark_position, application.player_yaw, step_length, is_running ? 1.4f : 1.0f);
 	}
@@ -636,10 +644,23 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 				const MeshVertex &vertex_a = part_mesh.vertices[part_mesh.indices[index_offset]];
 				const MeshVertex &vertex_b = part_mesh.vertices[part_mesh.indices[index_offset + 1]];
 				const MeshVertex &vertex_c = part_mesh.vertices[part_mesh.indices[index_offset + 2]];
-				scene_snapshot->dynamic_triangles.push_back(make_tracer_triangle(
+				glm::vec3 corners[3] = {
 					glm::vec3(door_part_matrices[part_index] * glm::vec4(vertex_a.position, 1.0f)),
 					glm::vec3(door_part_matrices[part_index] * glm::vec4(vertex_b.position, 1.0f)),
-					glm::vec3(door_part_matrices[part_index] * glm::vec4(vertex_c.position, 1.0f)),
+					glm::vec3(door_part_matrices[part_index] * glm::vec4(vertex_c.position, 1.0f)) };
+				// Same squeeze onto doorway as scene_static.vert, so leaf shows in traced picture too
+				if (part_index == 1) {
+					glm::vec4 plane = door->doorway_plane();
+					glm::vec3 eye = application.follow_camera.eye_position;
+					float eye_side = glm::dot(glm::vec3(plane), eye) + plane.w;
+					for (glm::vec3 &corner : corners) {
+						float point_side = glm::dot(glm::vec3(plane), corner) + plane.w;
+						if (point_side >= 0.0f || eye_side <= 0.0f) continue;
+						float target_side = std::max(point_side * 0.012f, -0.015f);
+						corner = eye + (corner - eye) * ((target_side - eye_side) / (point_side - eye_side));
+					}
+				}
+				scene_snapshot->dynamic_triangles.push_back(make_tracer_triangle(corners[0], corners[1], corners[2],
 					vertex_a.texture_coordinate, vertex_b.texture_coordinate, vertex_c.texture_coordinate,
 					vertex_a.colour, static_cast<uint32_t>(prop_index)));
 			}
@@ -1224,13 +1245,18 @@ int main(int argument_count, char **argument_values)
 		frame_inputs.traced_texture = application.tracing_enabled && application.traced_texture_width > 0 ? application.traced_texture : 0;
 		// Weight rises as samples pile up, so noisy first samples barely show while moving
 		// Eased over about half a second so image does not pump when walking starts or stops
-		float target_blend_weight = application.trace_blend_strength * std::min(1.0f, application.traced_samples_per_pixel / 6.0f);
+		float converged_amount = std::clamp((application.traced_samples_per_pixel - 12) / 36.0f, 0.0f, 1.0f);
+		// Capture saves after few samples, so it keeps early blend
+		if (application.capture_mode) converged_amount = std::min(1.0f, application.traced_samples_per_pixel / 6.0f);
+		// Dim bedroom stays grainy longest, raster picture keeps more say there
+		float world_blend_share = current_world().is_infinite ? 1.0f : 0.5f;
+		float target_blend_weight = application.trace_blend_strength * converged_amount * (application.capture_mode ? 1.0f : world_blend_share);
 		// Traced image is grainy while anything moves, so it only shows once she stands still and camera rests
 		bool view_is_moving = !application.capture_mode && (application.walk_blend > 0.05f || application.seconds_since_orbit_input < 0.4f);
 		if (view_is_moving) target_blend_weight = 0.0f;
 		application.smoothed_blend_weight += (target_blend_weight - application.smoothed_blend_weight) * std::min(1.0f, delta_seconds * 4.0f);
 		frame_inputs.traced_blend_weight = application.tracing_enabled ? application.smoothed_blend_weight : 0.0f;
-		frame_inputs.fade_colour = glm::vec3(1.0f, 0.98f, 0.95f);
+		frame_inputs.fade_colour = glm::vec3(0.0f);
 		frame_inputs.fade_amount = fade_amount;
 		frame_inputs.toggles = application.render_toggles;
 

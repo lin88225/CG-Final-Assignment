@@ -1330,10 +1330,10 @@ MeshData build_door_frame()
 	MeshData frame_mesh;
 	glm::vec3 frame_colour(1.0f, 0.95f, 0.85f);
 	// Posts, lintel with a small cornice, and a step under threshold
-	add_box(frame_mesh, glm::vec3(-0.6f, 1.1f, 0.0f), glm::vec3(0.07f, 1.1f, 0.1f), frame_colour, 1.0f);
-	add_box(frame_mesh, glm::vec3(0.6f, 1.1f, 0.0f), glm::vec3(0.07f, 1.1f, 0.1f), frame_colour, 1.0f);
-	add_box(frame_mesh, glm::vec3(0.0f, 2.22f, 0.0f), glm::vec3(0.67f, 0.07f, 0.1f), frame_colour, 1.0f);
-	add_box(frame_mesh, glm::vec3(0.0f, 2.33f, 0.0f), glm::vec3(0.75f, 0.04f, 0.13f), frame_colour * 0.95f, 1.0f);
+	add_box(frame_mesh, glm::vec3(-0.6f, 1.1f, 0.0f), glm::vec3(0.07f, 1.1f, 0.125f), frame_colour, 1.0f);
+	add_box(frame_mesh, glm::vec3(0.6f, 1.1f, 0.0f), glm::vec3(0.07f, 1.1f, 0.125f), frame_colour, 1.0f);
+	add_box(frame_mesh, glm::vec3(0.0f, 2.22f, 0.0f), glm::vec3(0.67f, 0.07f, 0.125f), frame_colour, 1.0f);
+	add_box(frame_mesh, glm::vec3(0.0f, 2.33f, 0.0f), glm::vec3(0.75f, 0.04f, 0.15f), frame_colour * 0.95f, 1.0f);
 	add_box(frame_mesh, glm::vec3(0.0f, 0.03f, 0.05f), glm::vec3(0.72f, 0.03f, 0.2f), frame_colour * 0.9f, 1.0f);
 	return frame_mesh;
 }
@@ -1368,9 +1368,9 @@ MeshData build_door_leaf()
 MeshData build_door_light_plane()
 {
 	MeshData light_mesh;
-	// Two sided panel that fills door opening with light once open
+	// Two sided black panel, doorway opens onto darkness
 	MeshData panel;
-	add_flat_quad(panel, glm::vec3(0.0f), glm::vec2(0.53f, 1.075f), glm::vec3(1.0f, 0.97f, 0.92f), 1.0f);
+	add_flat_quad(panel, glm::vec3(0.0f), glm::vec2(0.53f, 1.075f), glm::vec3(0.0f), 1.0f);
 	glm::mat4 stand_up = glm::rotate(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.075f, -0.02f)), 1.5707963f, glm::vec3(1.0f, 0.0f, 0.0f));
 	light_mesh.append_mesh(panel, stand_up);
 	light_mesh.append_mesh(panel, glm::rotate(stand_up, 3.14159265f, glm::vec3(1.0f, 0.0f, 0.0f)));

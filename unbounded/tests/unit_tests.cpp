@@ -311,7 +311,7 @@ void test_door_crossing()
 	glm::vec3 player_position(0.0f, 0.0f, 3.0f);
 	for (int frame_index = 0; frame_index < 600; ++frame_index) {
 		if (door.update(1.0f / 60.0f, player_position)) crossing_count++;
-		if (door.open_fraction() > 0.7f || player_position.z > 2.3f) player_position.z -= 2.2f / 60.0f;
+		if (door.open_fraction() > 0.7f || player_position.z > 0.8f) player_position.z -= 2.2f / 60.0f;
 	}
 	check(crossing_count == 1, "walking through open door counts exactly one crossing (" + std::to_string(crossing_count) + ")");
 
@@ -330,6 +330,16 @@ void test_door_crossing()
 		side_crossing = side_door.update(1.0f / 60.0f, glm::vec3(1.0f, 0.0f, 2.0f - frame_index * 0.02f)) || side_crossing;
 	}
 	check(!side_crossing, "passing beside door frame is not a crossing");
+
+	// Door is solid from behind and while shut
+	glm::vec3 from_behind = side_door.block_movement(glm::vec3(0.0f, 0.0f, -0.5f), glm::vec3(0.0f, 0.0f, 0.1f));
+	check(from_behind.z < 0.0f, "door cannot be walked through from behind");
+	DoorPortal shut_door;
+	shut_door.spawn(glm::vec3(0.0f), 0.0f, false);
+	glm::vec3 into_shut_door = shut_door.block_movement(glm::vec3(0.0f, 0.0f, 0.5f), glm::vec3(0.0f, 0.0f, -0.1f));
+	check(into_shut_door.z > 0.0f, "shut door stops her");
+	glm::vec3 into_open_door = fast_door.block_movement(glm::vec3(0.0f, 0.0f, 0.3f), glm::vec3(0.0f, 0.0f, 0.1f));
+	check(std::fabs(into_open_door.z - 0.1f) < 1e-4f, "open door lets her in from front");
 }
 
 void test_trace_trail()

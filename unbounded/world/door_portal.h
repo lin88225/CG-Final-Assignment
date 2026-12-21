@@ -22,6 +22,10 @@ public:
 
 	// Returns true on frame player crosses door plane through open door
 	bool update(float delta_seconds, glm::vec3 player_position);
+	// Stops walking through door, only open front side lets her in
+	glm::vec3 block_movement(glm::vec3 previous_position, glm::vec3 proposed_position) const;
+	// Plane of doorway as normal and offset, normal points to front
+	glm::vec4 doorway_plane() const;
 	void apply_origin_shift(glm::vec3 origin_shift) { ground_position += origin_shift; previous_player_side = 0.0f; }
 
 	bool is_visible() const { return state != DoorState::hidden; }

@@ -214,13 +214,13 @@ void PropCatalogue::build_all_props()
 	add_prop("outside_ground", prop_meshes::build_outside_ground(), PropMaterial());
 
 	PropMaterial door_frame_material;
-	door_frame_material.emissive_strength = 1.0f;
+	door_frame_material.emissive_strength = 0.08f;
 	add_prop("door_frame", prop_meshes::build_door_frame(), door_frame_material);
 	PropMaterial door_leaf_material;
 	door_leaf_material.texture_name = "door_wood";
 	add_prop("door_leaf", prop_meshes::build_door_leaf(), door_leaf_material);
 	PropMaterial door_light_material;
-	door_light_material.emissive_strength = 2.5f;
+	door_light_material.emissive_strength = 0.0f;
 	door_light_material.casts_shadow = false;
 	add_prop("door_light", prop_meshes::build_door_light_plane(), door_light_material);
 }
