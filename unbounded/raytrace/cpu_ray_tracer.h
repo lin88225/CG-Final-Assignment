@@ -48,6 +48,8 @@ private:
 		glm::vec3 albedo = glm::vec3(1.0f);
 		glm::vec3 normal = glm::vec3(0.0f);
 		float distance = 0.0f;
+		// Fog light added on top of surface, kept apart so denoise never divides it by albedo
+		glm::vec3 fog_light = glm::vec3(0.0f);
 		bool has_hit = false;
 		bool is_mirror = false;
 	};

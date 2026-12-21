@@ -515,6 +515,9 @@ glm::vec3 CpuRayTracer::trace_path(TracerRay ray, const TracerSceneSnapshot &sce
 	if (primary_surface && frame_settings.fog_density > 0.0f) {
 		float fog_amount = 1.0f - std::exp(-std::pow(frame_settings.fog_density * closest_hit.distance, 2.0f));
 		surface_colour = glm::mix(surface_colour, frame_settings.fog_colour, fog_amount);
+		// Albedo only tints share of light that gets through fog
+		primary_surface->albedo *= 1.0f - fog_amount;
+		primary_surface->fog_light = frame_settings.fog_colour * fog_amount;
 	}
 	return surface_colour;
 }
@@ -562,9 +565,11 @@ void CpuRayTracer::trace_rows(int first_row_index, int row_step, const TracerSce
 			}
 			// Albedo averaged like colour, so denoise divides by matching value
 			glm::vec3 previous_albedo = stored_surface.albedo;
+			glm::vec3 previous_fog_light = stored_surface.fog_light;
 			float sample_weight = 1.0f / std::min(static_cast<int>(pixel_count) + 1, maximum_effective_samples);
 			stored_surface = sampled_surface;
 			stored_surface.albedo = pixel_count == 0 ? sampled_surface.albedo : previous_albedo + (sampled_surface.albedo - previous_albedo) * sample_weight;
+			stored_surface.fog_light = pixel_count == 0 ? sampled_surface.fog_light : previous_fog_light + (sampled_surface.fog_light - previous_fog_light) * sample_weight;
 			// Clamp fireflies from tiny bright sources
 			sample_colour = glm::min(sample_colour, glm::vec3(40.0f));
 			// A bad sample would stay in running mean for ever, so it is dropped
@@ -744,11 +749,11 @@ void CpuRayTracer::denoise_into(std::vector<glm::vec3> &output_pixels) const
 					float spatial_weight = std::exp(-static_cast<float>(offset_x * offset_x + offset_y * offset_y) / 4.5f);
 					float sample_weight = spatial_weight * normal_weight * std::exp(-depth_gap);
 					glm::vec3 sample_albedo = glm::max(sample_surface.albedo, glm::vec3(0.03f));
-					irradiance_sum += accumulation_sums[sample_index] / sample_albedo * sample_weight;
+					irradiance_sum += glm::max(accumulation_sums[sample_index] - sample_surface.fog_light, glm::vec3(0.0f)) / sample_albedo * sample_weight;
 					weight_sum += sample_weight;
 				}
 			}
-			output_pixels[centre_index] = weight_sum > 0.0f ? irradiance_sum / weight_sum * centre_albedo : accumulation_sums[centre_index];
+			output_pixels[centre_index] = weight_sum > 0.0f ? irradiance_sum / weight_sum * centre_albedo + centre_surface.fog_light : accumulation_sums[centre_index];
 		}
 	}
 }
