@@ -3,6 +3,7 @@
 #include <core/hash_noise.h>
 #include <core/resource_paths.h>
 
+#include <GLFW/glfw3.h>
 #include <stb_image.h>
 
 #include <cmath>
@@ -114,6 +115,14 @@ GLuint upload_image_to_gl(const CpuImage &image_data)
 	// Mipmaps stop far ground shimmering, nearest magnification keeps chunky texels up close
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	// Anisotropic filtering keeps steep floors and long walls from shimmering as camera moves
+	const GLenum anisotropy_parameter = 0x84FE, max_anisotropy_query = 0x84FF;
+	static const bool anisotropy_supported = glfwExtensionSupported("GL_EXT_texture_filter_anisotropic") != 0;
+	if (anisotropy_supported) {
+		GLfloat max_anisotropy = 1.0f;
+		glGetFloatv(max_anisotropy_query, &max_anisotropy);
+		glTexParameterf(GL_TEXTURE_2D, anisotropy_parameter, std::min(8.0f, max_anisotropy));
+	}
 	// sRGB storage so shaders read linear values
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, image_data.width, image_data.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image_data.rgba_pixels.data());
 	glGenerateMipmap(GL_TEXTURE_2D);

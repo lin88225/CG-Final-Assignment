@@ -914,7 +914,8 @@ MeshData build_stairwell_segment(float rise_per_metre, float tread_depth)
 		float tread_top = rise_per_metre * tread_centre_z;
 		add_box(stair_mesh, glm::vec3(0.0f, tread_top - 0.6f, tread_centre_z), glm::vec3(half_width, 0.6f, tread_depth * 0.5f), concrete_colour, 0.6f);
 		// Worn pale edge on each step, makes flight readable in dark
-		add_box(stair_mesh, glm::vec3(0.0f, tread_top - 0.01f, tread_index * tread_depth + 0.04f), glm::vec3(half_width - 0.05f, 0.015f, 0.04f), nosing_colour, 0.6f);
+		// Its front sits 4 mm proud of the riser, flush faces flickered as camera moved
+		add_box(stair_mesh, glm::vec3(0.0f, tread_top - 0.01f, tread_index * tread_depth + 0.036f), glm::vec3(half_width - 0.05f, 0.015f, 0.04f), nosing_colour, 0.6f);
 	}
 	// Side walls follow slope
 	auto sloped_height = [&](float z_position, float offset) { return rise_per_metre * z_position + offset; };

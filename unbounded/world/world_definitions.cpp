@@ -590,9 +590,8 @@ WorldDefinition make_stairwell_world()
 		segment_rule.placement = ScatterPlacement::corridor_segment;
 		stair_world.scatter_rules.push_back(segment_rule);
 	}
-	stair_world.particle_style = ParticleStyle::dust;
-	stair_world.particle_colour = glm::vec3(0.9f, 0.85f, 0.75f);
-	stair_world.particle_count = 200;
+	// Dust specks read as falling snow against dark stairs
+	stair_world.particle_style = ParticleStyle::none;
 	stair_world.trail_style = TrailStyle::footprints;
 	stair_world.trail_colour = glm::vec3(0.72f, 0.72f, 0.7f);
 	stair_world.tracer_gather_radius = 24.0f;

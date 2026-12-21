@@ -35,6 +35,10 @@ bool FootstepPlayer::initialise()
 	device_config.playback.format = ma_format_f32;
 	device_config.playback.channels = 2;
 	device_config.sampleRate = footstep_sample_rate;
+	// Small buffers keep sound close to the frame that asked for it
+	device_config.performanceProfile = ma_performance_profile_low_latency;
+	device_config.periodSizeInFrames = 256;
+	device_config.periods = 2;
 	device_config.dataCallback = audio_callback;
 	device_config.pUserData = this;
 	output_device = std::make_unique<ma_device>();

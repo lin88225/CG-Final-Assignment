@@ -100,6 +100,7 @@ add_executable(unbounded_tests
 target_link_libraries(unbounded_tests
 	${OPENGL_LIBRARY}
 	glad
+	glfw
 	Threads::Threads
 )
 add_test(NAME unbounded_tests COMMAND unbounded_tests)

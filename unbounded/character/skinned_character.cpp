@@ -552,7 +552,7 @@ void SkinnedCharacter::calibrate_foot_contact()
 		foot_node_indices.clear();
 		return;
 	}
-	// Sample one walk cycle: a foot is planted in lowest quarter of its swing
+	// Sample one walk cycle: a foot is planted in lowest tenth of its swing, so sound lands as foot touches down
 	std::vector<float> lowest_heights(foot_node_indices.size(), 1e9f), highest_heights(foot_node_indices.size(), -1e9f);
 	float clip_duration = std::max(walk_clip_duration(), 0.1f);
 	const int sample_count = 64;
@@ -565,7 +565,7 @@ void SkinnedCharacter::calibrate_foot_contact()
 		}
 	}
 	for (size_t foot_index = 0; foot_index < foot_node_indices.size(); ++foot_index) {
-		foot_contact_heights.push_back(lowest_heights[foot_index] + 0.25f * (highest_heights[foot_index] - lowest_heights[foot_index]));
+		foot_contact_heights.push_back(lowest_heights[foot_index] + 0.1f * (highest_heights[foot_index] - lowest_heights[foot_index]));
 		// Rig names mark sides as left, .l or _l
 		const std::string &foot_name = node_names[foot_node_indices[foot_index]];
 		bool named_left = foot_name.find("left") != std::string::npos || foot_name.find(".l") != std::string::npos || foot_name.find("_l") != std::string::npos;
