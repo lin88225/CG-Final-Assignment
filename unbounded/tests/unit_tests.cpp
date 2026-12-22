@@ -497,7 +497,7 @@ void test_player_name()
 
 	DialogueDirector director;
 	director.set_script(build_dialogue_script());
-	director.on_enter_world("house", false);
+	director.on_enter_world("house", true);
 	DialogueSituation situation;
 	situation.exit_door_visible = true;
 	director.update(1.0f / 60.0f, situation);
@@ -510,12 +510,12 @@ void test_dialogue_director()
 {
 	DialogueDirector director;
 	director.set_script(build_dialogue_script());
-	director.on_enter_world("house", false);
+	director.on_enter_world("house", true);
 	DialogueSituation situation;
 	situation.player_position = glm::vec3(0.0f, 0.0f, 0.45f);
 	situation.exit_door_visible = true;
 	director.update(1.0f / 60.0f, situation);
-	check(director.is_showing_line(), "arriving in house starts a line");
+	check(director.is_showing_line(), "coming back to the house starts a line");
 
 	// Typewriter reveals text over time, skip key finishes it
 	for (int frame_index = 0; frame_index < 20; ++frame_index) director.update(1.0f / 60.0f, situation);
@@ -556,7 +556,7 @@ void test_dialogue_director()
 	DialogueDirector landmark_director;
 	landmark_director.set_script(build_dialogue_script());
 	landmark_director.on_enter_world("house", false);
-	// Arrival lines play out first, bubble must be free before landmark line can start
+	// Bubble must be free before landmark line can start
 	landmark_director.update(1.0f / 60.0f, situation);
 	while (landmark_director.is_showing_line()) {
 		landmark_director.advance();
