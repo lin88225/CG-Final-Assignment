@@ -285,6 +285,8 @@ WorldDefinition make_house_world()
 		glm::vec4(-0.52f, 1.66f, 0.52f, 1.92f),
 		glm::vec4(0.64f, 1.44f, 1.06f, 1.86f),
 		glm::vec4(-1.92f, 0.08f, -1.78f, 1.02f),
+		// Floor cushion by window
+		glm::vec4(-1.58f, 0.27f, -1.02f, 0.83f),
 	};
 	return house_world;
 }
