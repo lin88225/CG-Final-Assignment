@@ -1269,9 +1269,10 @@ MeshData build_house_furniture()
 
 	// Window frame, sill with cactus, cross bars, rail, curtains, radiator, floor cushion
 	add_box(furniture_mesh, glm::vec3(-1.86f, window_bottom - 0.02f, 0.55f), glm::vec3(0.08f, 0.03f, 0.68f), painted_white, 1.0f);
-	add_box(furniture_mesh, glm::vec3(-1.94f, window_top, 0.55f), glm::vec3(0.04f, 0.04f, 0.62f), painted_white, 1.0f);
-	add_box(furniture_mesh, glm::vec3(-1.94f, (window_bottom + window_top) * 0.5f, window_z_start), glm::vec3(0.04f, 0.49f, 0.04f), painted_white, 1.0f);
-	add_box(furniture_mesh, glm::vec3(-1.94f, (window_bottom + window_top) * 0.5f, window_z_end), glm::vec3(0.04f, 0.49f, 0.04f), painted_white, 1.0f);
+	// Frame bars stand proud of wall face at x = -1.9, so no face shares its plane
+	add_box(furniture_mesh, glm::vec3(-1.9f, window_top, 0.55f), glm::vec3(0.04f, 0.04f, 0.62f), painted_white, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.9f, (window_bottom + window_top) * 0.5f, window_z_start), glm::vec3(0.04f, 0.49f, 0.04f), painted_white, 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.9f, (window_bottom + window_top) * 0.5f, window_z_end), glm::vec3(0.04f, 0.49f, 0.04f), painted_white, 1.0f);
 	add_box(furniture_mesh, glm::vec3(-1.94f, (window_bottom + window_top) * 0.5f, 0.55f), glm::vec3(0.02f, 0.45f, 0.02f), painted_white, 1.0f);
 	add_box(furniture_mesh, glm::vec3(-1.94f, (window_bottom + window_top) * 0.5f, 0.55f), glm::vec3(0.02f, 0.02f, 0.55f), painted_white, 1.0f);
 	add_prism(furniture_mesh, glm::vec3(-1.85f, window_bottom + 0.01f, 0.9f), 8, 0.04f, 0.05f, 0.07f, glm::vec3(0.82f, 0.5f, 0.4f), 1.0f);
@@ -1350,7 +1351,8 @@ MeshData build_door_frame()
 	// Posts, lintel with a small cornice, and a step under threshold
 	add_box(frame_mesh, glm::vec3(-0.6f, 1.1f, 0.0f), glm::vec3(0.07f, 1.1f, 0.125f), frame_colour, 1.0f);
 	add_box(frame_mesh, glm::vec3(0.6f, 1.1f, 0.0f), glm::vec3(0.07f, 1.1f, 0.125f), frame_colour, 1.0f);
-	add_box(frame_mesh, glm::vec3(0.0f, 2.22f, 0.0f), glm::vec3(0.67f, 0.07f, 0.125f), frame_colour, 1.0f);
+	// Lintel reaches a little below wall above door, so their undersides never share a plane
+	add_box(frame_mesh, glm::vec3(0.0f, 2.215f, 0.0f), glm::vec3(0.67f, 0.075f, 0.125f), frame_colour, 1.0f);
 	add_box(frame_mesh, glm::vec3(0.0f, 2.33f, 0.0f), glm::vec3(0.75f, 0.04f, 0.15f), frame_colour * 0.95f, 1.0f);
 	add_box(frame_mesh, glm::vec3(0.0f, 0.03f, 0.05f), glm::vec3(0.72f, 0.03f, 0.2f), frame_colour * 0.9f, 1.0f);
 	return frame_mesh;
