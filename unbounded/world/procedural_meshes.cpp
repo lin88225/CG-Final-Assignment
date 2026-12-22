@@ -1206,34 +1206,61 @@ MeshData build_house_furniture()
 	add_box(furniture_mesh, glm::vec3(1.43f, 0.55f, -0.5f), glm::vec3(0.46f, 0.04f, 0.55f), glm::vec3(0.62f, 0.68f, 0.78f), 1.0f);
 	add_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.08f), glm::vec3(0.46f, 0.05f, 0.07f), glm::vec3(0.96f, 0.95f, 0.98f), 1.0f);
 	add_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.6f), glm::vec3(0.32f, 0.08f, 0.17f), glm::vec3(0.98f, 0.97f, 0.96f), 1.0f);
-	// Plush rabbit sitting up facing room, with belly, snout, nose, eyes, cheeks, inner ears, paws, feet and tail
-	glm::vec3 plush_colour(0.93f, 0.88f, 0.8f);
-	glm::vec3 plush_light(0.99f, 0.96f, 0.92f);
-	glm::vec3 plush_pink(0.9f, 0.62f, 0.66f);
-	glm::vec3 plush_dark(0.16f, 0.12f, 0.12f);
+	// Plush rabbit sitting up facing room, round and soft, with bow, snout, nose, eyes with highlights, cheeks, long leaf ears, paws, feet and tail
+	glm::vec3 plush_colour(0.96f, 0.92f, 0.86f);
+	glm::vec3 plush_light(1.0f, 0.97f, 0.93f);
+	glm::vec3 plush_pink(0.93f, 0.66f, 0.7f);
+	glm::vec3 plush_dark(0.14f, 0.1f, 0.1f);
+	glm::vec3 bow_colour(0.8f, 0.3f, 0.36f);
 	const glm::vec3 plush_base(1.15f, 0.6f, -1.4f);
-	add_prism(furniture_mesh, plush_base, 10, 0.085f, 0.07f, 0.13f, plush_colour, 1.0f);
-	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.065f, 0.055f), plush_base + glm::vec3(0.0f, 0.065f, 0.075f), 8, 0.05f, 0.045f, plush_light, 1.0f);
-	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.13f, 0.0f), 10, 0.082f, 0.068f, 0.095f, plush_colour, 1.0f);
+	// Round body, belly bulges out
+	add_prism(furniture_mesh, plush_base, 12, 0.07f, 0.1f, 0.06f, plush_colour, 1.0f);
+	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.06f, 0.0f), 12, 0.1f, 0.085f, 0.07f, plush_colour, 1.0f);
+	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.065f, 0.075f), plush_base + glm::vec3(0.0f, 0.065f, 0.086f), 10, 0.055f, 0.05f, plush_light, 1.0f);
+	// Wide round head built from three rings
+	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.12f, 0.0f), 12, 0.065f, 0.092f, 0.045f, plush_colour, 1.0f);
+	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.165f, 0.0f), 12, 0.092f, 0.075f, 0.05f, plush_colour, 1.0f);
+	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.215f, 0.0f), 12, 0.075f, 0.04f, 0.015f, plush_colour, 1.0f);
+	// Snout, nose and tiny mouth
+	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.16f, 0.07f), plush_base + glm::vec3(0.0f, 0.158f, 0.105f), 8, 0.036f, 0.029f, plush_light, 1.0f);
+	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.171f, 0.104f), plush_base + glm::vec3(0.0f, 0.171f, 0.113f), 6, 0.013f, 0.011f, plush_pink, 1.0f);
+	add_box(furniture_mesh, plush_base + glm::vec3(0.0f, 0.144f, 0.1f), glm::vec3(0.0025f, 0.008f, 0.001f), plush_dark, 1.0f);
+	// Bow at neck
+	add_box(furniture_mesh, plush_base + glm::vec3(0.0f, 0.124f, 0.08f), glm::vec3(0.011f, 0.011f, 0.008f), bow_colour, 1.0f);
 	for (float side_sign : { -1.0f, 1.0f }) {
-		// Arm resting down the front of body, ending in a paw
-		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.075f, 0.115f, 0.015f), plush_base + glm::vec3(side_sign * 0.082f, 0.045f, 0.065f), 7, 0.024f, 0.02f, plush_colour, 1.0f);
-		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.082f, 0.05f, 0.065f), plush_base + glm::vec3(side_sign * 0.082f, 0.04f, 0.075f), 6, 0.02f, 0.016f, plush_light, 1.0f);
-		// Foot, a flat pad pointing forward
-		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.05f, 0.022f, 0.04f), plush_base + glm::vec3(side_sign * 0.052f, 0.02f, 0.105f), 7, 0.03f, 0.026f, plush_colour, 1.0f);
-		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.052f, 0.02f, 0.103f), plush_base + glm::vec3(side_sign * 0.052f, 0.02f, 0.108f), 6, 0.018f, 0.016f, plush_pink, 1.0f);
-		// Eye bead, cheek and long ear with pink inside
-		add_box(furniture_mesh, plush_base + glm::vec3(side_sign * 0.03f, 0.2f, 0.07f), glm::vec3(0.007f, 0.01f, 0.004f), plush_dark, 1.0f);
-		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.052f, 0.172f, 0.058f), plush_base + glm::vec3(side_sign * 0.052f, 0.172f, 0.064f), 6, 0.016f, 0.014f, glm::mix(plush_colour, plush_pink, 0.5f), 1.0f);
-		float ear_lean = side_sign > 0.0f ? 0.035f : 0.075f;
-		glm::vec3 ear_base = plush_base + glm::vec3(side_sign * 0.035f, 0.215f, -0.005f);
-		glm::vec3 ear_tip = plush_base + glm::vec3(side_sign * (0.04f + ear_lean), 0.35f, -0.025f);
-		add_oriented_prism(furniture_mesh, ear_base, ear_tip, 6, 0.027f, 0.015f, plush_colour, 1.0f);
-		add_oriented_prism(furniture_mesh, ear_base + glm::vec3(0.0f, 0.005f, 0.012f), ear_tip + glm::vec3(0.0f, -0.012f, 0.008f), 5, 0.015f, 0.008f, plush_pink, 1.0f);
+		add_double_sided_triangle(furniture_mesh, plush_base + glm::vec3(0.0f, 0.124f, 0.084f), plush_base + glm::vec3(side_sign * 0.04f, 0.141f, 0.082f), plush_base + glm::vec3(side_sign * 0.04f, 0.107f, 0.082f), bow_colour * 0.95f);
+		// Arm resting against front of body, ending in a paw
+		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.09f, 0.11f, 0.01f), plush_base + glm::vec3(side_sign * 0.08f, 0.06f, 0.075f), 8, 0.026f, 0.022f, plush_colour, 1.0f);
+		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.08f, 0.062f, 0.073f), plush_base + glm::vec3(side_sign * 0.08f, 0.052f, 0.086f), 7, 0.021f, 0.017f, plush_light, 1.0f);
+		// Foot with pink pad
+		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.055f, 0.025f, 0.04f), plush_base + glm::vec3(side_sign * 0.057f, 0.022f, 0.11f), 8, 0.033f, 0.028f, plush_colour, 1.0f);
+		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.057f, 0.022f, 0.109f), plush_base + glm::vec3(side_sign * 0.057f, 0.022f, 0.114f), 7, 0.019f, 0.017f, plush_pink, 1.0f);
+		// Eye bead with highlight and a soft cheek
+		add_box(furniture_mesh, plush_base + glm::vec3(side_sign * 0.04f, 0.18f, 0.079f), glm::vec3(0.009f, 0.012f, 0.004f), plush_dark, 1.0f);
+		add_box(furniture_mesh, plush_base + glm::vec3(side_sign * 0.037f, 0.186f, 0.0835f), glm::vec3(0.003f, 0.003f, 0.001f), glm::vec3(1.0f), 1.0f);
+		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.062f, 0.153f, 0.063f), plush_base + glm::vec3(side_sign * 0.062f, 0.153f, 0.069f), 8, 0.016f, 0.014f, glm::mix(plush_colour, plush_pink, 0.55f), 1.0f);
+		// Long ear as a flat leaf with pink inside, right ear stands up and left ear flops outward
+		float ear_lean = side_sign > 0.0f ? 0.02f : 0.1f;
+		float ear_height = side_sign > 0.0f ? 0.37f : 0.33f;
+		glm::vec3 ear_base = plush_base + glm::vec3(side_sign * 0.042f, 0.2f, -0.01f);
+		glm::vec3 ear_tip = plush_base + glm::vec3(side_sign * (0.05f + ear_lean), ear_height, -0.03f);
+		glm::vec3 ear_middle = glm::mix(ear_base, ear_tip, 0.55f);
+		for (int ear_layer = 0; ear_layer < 2; ++ear_layer) {
+			float width_scale = ear_layer == 0 ? 1.0f : 0.55f;
+			glm::vec3 layer_shift(0.0f, 0.0f, ear_layer == 0 ? 0.0f : 0.004f);
+			glm::vec3 ear_colour = ear_layer == 0 ? plush_colour : plush_pink;
+			glm::vec3 base_left = ear_base + layer_shift - glm::vec3(0.024f * width_scale, 0.0f, 0.0f);
+			glm::vec3 base_right = ear_base + layer_shift + glm::vec3(0.024f * width_scale, 0.0f, 0.0f);
+			glm::vec3 middle_left = ear_middle + layer_shift - glm::vec3(0.034f * width_scale, 0.0f, 0.0f);
+			glm::vec3 middle_right = ear_middle + layer_shift + glm::vec3(0.034f * width_scale, 0.0f, 0.0f);
+			glm::vec3 tip_point = glm::mix(ear_middle, ear_tip, ear_layer == 0 ? 1.0f : 0.8f) + layer_shift;
+			add_double_sided_triangle(furniture_mesh, base_left, base_right, middle_right, ear_colour);
+			add_double_sided_triangle(furniture_mesh, base_left, middle_right, middle_left, ear_colour);
+			add_double_sided_triangle(furniture_mesh, middle_left, middle_right, tip_point, ear_colour);
+		}
 	}
-	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.18f, 0.055f), plush_base + glm::vec3(0.0f, 0.175f, 0.1f), 8, 0.032f, 0.024f, plush_light, 1.0f);
-	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.19f, 0.098f), plush_base + glm::vec3(0.0f, 0.19f, 0.106f), 6, 0.012f, 0.01f, plush_pink, 1.0f);
-	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.03f, -0.088f), 8, 0.032f, 0.026f, 0.05f, plush_light, 1.0f);
+	// Round fluffy tail
+	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.03f, -0.09f), 10, 0.036f, 0.03f, 0.05f, plush_light, 1.0f);
 	for (float slipper_x : { 0.72f, 0.84f }) {
 		add_box(furniture_mesh, glm::vec3(slipper_x, 0.03f, 0.25f), glm::vec3(0.045f, 0.03f, 0.11f), glm::vec3(0.85f, 0.7f, 0.72f), 1.0f);
 	}
