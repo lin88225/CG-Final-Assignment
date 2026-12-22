@@ -33,6 +33,17 @@ struct ControlsCardContent {
 	float time_seconds = 0.0f;
 };
 
+// What name card shows, same look as controls card with one line to type in
+struct NameCardContent {
+	std::string title;
+	std::string heading;
+	std::string typed_name;
+	std::string hint_text;
+	std::string footer_text;
+	float appear_amount = 0.0f;
+	float time_seconds = 0.0f;
+};
+
 // Speech bubble in style of a cosy life sim: smooth pillow shape, tilted name tag and bobbing arrow
 // Text is drawn on a coarse ui pixel grid so it matches low resolution scene underneath
 class DialogueBubble {
@@ -41,6 +52,8 @@ public:
 	void draw(const DialogueBubbleContent &content, int framebuffer_width, int framebuffer_height);
 	// Same pillow look, bigger, centred on screen, shown first thing and on H
 	void draw_controls_card(const ControlsCardContent &content, int framebuffer_width, int framebuffer_height);
+	// Card that asks for character name, shown before controls card
+	void draw_name_card(const NameCardContent &content, int framebuffer_width, int framebuffer_height);
 	void release();
 
 	// Width in font pixels, used by director to wrap lines before typing starts

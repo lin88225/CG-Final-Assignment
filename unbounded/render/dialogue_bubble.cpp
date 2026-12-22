@@ -318,6 +318,61 @@ void DialogueBubble::draw_controls_card(const ControlsCardContent &content, int 
 	submit_vertices(framebuffer_width, framebuffer_height);
 }
 
+void DialogueBubble::draw_name_card(const NameCardContent &content, int framebuffer_width, int framebuffer_height)
+{
+	if (content.appear_amount <= 0.0f) {
+		return;
+	}
+	ui_vertices.clear();
+	ui_pixel_size = std::max(1.0f, std::floor(framebuffer_height / 320.0f));
+	glm::vec2 ui_canvas_size = glm::vec2(framebuffer_width, framebuffer_height) / ui_pixel_size;
+	add_rectangle(glm::vec2(0.0f), ui_canvas_size, glm::vec4(0.05f, 0.03f, 0.08f, 0.35f * std::clamp(content.appear_amount, 0.0f, 1.0f)));
+
+	const int card_width = 300;
+	int card_height = controls_card_padding_top + controls_card_heading_height + 2 * controls_card_row_height + 8 + controls_card_footer_height;
+	float pop_scale = ease_out_back(std::clamp(content.appear_amount, 0.0f, 1.0f));
+	int shown_width = std::max(8, static_cast<int>(std::round(card_width * pop_scale)));
+	int shown_height = std::max(4, static_cast<int>(std::round(card_height * pop_scale)));
+	glm::vec2 card_centre = glm::floor(ui_canvas_size * 0.5f);
+	float card_left = std::floor(card_centre.x - shown_width * 0.5f);
+	float card_top = std::floor(card_centre.y - shown_height * 0.5f);
+	add_pillow_rows(glm::vec2(card_left, card_top + 4.0f), glm::vec2(shown_width, shown_height), pop_scale, bubble_shadow);
+	add_pillow_rows(glm::vec2(card_left, card_top), glm::vec2(shown_width, shown_height), pop_scale, bubble_cream);
+
+	if (content.appear_amount >= 0.98f) {
+		add_name_tag(content.title, glm::vec2(card_left + 22.0f, card_top - 11.0f), glm::vec4(0.55f, 0.62f, 0.85f, 1.0f));
+		float content_left = card_left + controls_card_padding_x;
+		float content_width = static_cast<float>(card_width - 2 * controls_card_padding_x);
+		float heading_top = card_top + controls_card_padding_top;
+		add_text(content.heading, static_cast<int>(content.heading.size()), glm::vec2(content_left, heading_top), heading_orange, 0.0f);
+		add_rectangle(glm::vec2(content_left, heading_top + 15.0f), glm::vec2(std::floor(content_width * 0.31f), 1.0f), rule_tan);
+		add_rectangle(glm::vec2(content_left + std::floor(content_width * 0.34f), heading_top + 15.0f), glm::vec2(std::floor(content_width * 0.45f), 1.0f), rule_tan);
+		add_rectangle(glm::vec2(content_left + std::floor(content_width * 0.82f), heading_top + 15.0f), glm::vec2(std::floor(content_width * 0.18f), 1.0f), rule_tan);
+
+		// Typed name with a blinking bar after it
+		float input_y = heading_top + controls_card_heading_height;
+		add_text(content.typed_name, static_cast<int>(content.typed_name.size()), glm::vec2(content_left, input_y), text_brown, 0.0f);
+		if (std::fmod(content.time_seconds, 1.0f) < 0.6f) {
+			add_rectangle(glm::vec2(content_left + measure_text_width(content.typed_name) + 2.0f, input_y + 3.0f), glm::vec2(2.0f, 10.0f), heading_orange);
+		}
+		// Line under typed name shows where letters go
+		add_rectangle(glm::vec2(content_left, input_y + 16.0f), glm::vec2(content_width, 1.0f), rule_tan);
+		add_text(content.hint_text, static_cast<int>(content.hint_text.size()), glm::vec2(content_left, input_y + 22.0f), rule_tan, 0.0f);
+
+		float footer_y = card_top + card_height - controls_card_footer_height + 6.0f;
+		int footer_width = measure_text_width(content.footer_text);
+		float footer_x = std::floor(card_centre.x - footer_width * 0.5f);
+		add_text(content.footer_text, static_cast<int>(content.footer_text.size()), glm::vec2(footer_x, footer_y), text_brown, 0.0f);
+		float bob_offset = std::sin(content.time_seconds * 6.0f) > 0.0f ? 0.0f : 2.0f;
+		glm::vec2 arrow_top(footer_x + footer_width + 10.0f, footer_y + 5.0f + bob_offset);
+		for (int row_index = 0; row_index < 6; ++row_index) {
+			float half_span = 6.0f - row_index;
+			add_rectangle(arrow_top + glm::vec2(-half_span, row_index), glm::vec2(half_span * 2.0f, 1.0f), arrow_orange);
+		}
+	}
+	submit_vertices(framebuffer_width, framebuffer_height);
+}
+
 void DialogueBubble::release()
 {
 	glDeleteBuffers(1, &vertex_buffer_id);

@@ -207,7 +207,7 @@ DialogueBubbleContent DialogueDirector::bubble_content(float time_seconds) const
 	DialogueBubbleContent content;
 	content.time_seconds = time_seconds;
 	if (current_line_phase == LinePhase::empty) return content;
-	content.speaker_name = player_speaker_name;
+	content.speaker_name = speaker_name;
 	content.full_text = current_line_text;
 	content.visible_character_count = static_cast<int>(typed_character_progress);
 	content.show_continue_arrow = current_line_phase == LinePhase::waiting;

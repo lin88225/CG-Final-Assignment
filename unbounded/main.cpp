@@ -12,6 +12,7 @@
 #include <render/dialogue_bubble.h>
 #include <core/dialogue_director.h>
 #include <core/controls_card_text.h>
+#include <core/player_name.h>
 #include <audio/footstep_player.h>
 #include <core/hash_noise.h>
 #include <world/weather_particles.h>
@@ -121,6 +122,10 @@ struct ApplicationState {
 	bool show_frame_rate = true;
 	// Controls card opens first thing in a normal run, H brings it back
 	bool controls_card_open = false;
+	// Name card comes first, controls card follows once player presses enter
+	bool name_entry_open = false;
+	float name_card_appear = 0.0f;
+	std::string typed_name;
 	float controls_card_appear = 0.0f;
 	ControlsCardContent controls_card_content = build_controls_card_content();
 	bool tracing_enabled = true;
@@ -213,6 +218,7 @@ BenchmarkState benchmark;
 SelfTestState self_test;
 
 void key_callback(GLFWwindow *window, int key, int scancode, int action, int mode);
+void character_callback(GLFWwindow *window, unsigned int code_point);
 void scroll_callback(GLFWwindow *window, double offset_x, double offset_y);
 void mouse_button_callback(GLFWwindow *window, int button, int action, int mods);
 void cursor_callback(GLFWwindow *window, double cursor_x, double cursor_y);
@@ -365,7 +371,7 @@ void update_player(float delta_seconds)
 	bool is_running = false;
 	// Keys are read relative to camera, W away from it and D to right of screen
 	float key_forward = 0.0f, key_side = 0.0f;
-	if (!application.capture_mode && !application.controls_card_open && application.transition_phase == TransitionPhase::none) {
+	if (!application.capture_mode && !application.controls_card_open && !application.name_entry_open && application.transition_phase == TransitionPhase::none) {
 		if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) key_forward += 1.0f;
 		if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS) key_forward -= 1.0f;
 		if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) key_side += 1.0f;
@@ -774,7 +780,7 @@ void draw_overlay_text(int framebuffer_width, int framebuffer_height)
 		overlay_text << "\nWORLD " << current_world().world_name << "  WALKED " << static_cast<int>(application.trace_trail.total_distance_walked) << " M";
 		text_overlay.add_text(overlay_text.str(), glm::vec2(10.0f, 10.0f), pixel_scale);
 	}
-	if (!application.controls_card_open && !application.capture_mode) {
+	if (!application.controls_card_open && !application.name_entry_open && !application.capture_mode) {
 		text_overlay.add_text("H: CONTROLS", glm::vec2(10.0f, framebuffer_height - 7.0f * pixel_scale - 6.0f), pixel_scale);
 	}
 	text_overlay.draw(framebuffer_width, framebuffer_height, glm::vec4(1.0f, 0.95f, 0.85f, 1.0f));
@@ -1145,6 +1151,7 @@ int main(int argument_count, char **argument_values)
 	// No vsync when measuring, so frame rate is not capped at screen refresh
 	glfwSwapInterval(application.capture_mode || (benchmark.enabled && !benchmark.vsync_enabled) ? 0 : 1);
 	glfwSetKeyCallback(application.window, key_callback);
+	glfwSetCharCallback(application.window, character_callback);
 	glfwSetScrollCallback(application.window, scroll_callback);
 	glfwSetMouseButtonCallback(application.window, mouse_button_callback);
 	glfwSetCursorPosCallback(application.window, cursor_callback);
@@ -1163,7 +1170,7 @@ int main(int argument_count, char **argument_values)
 	// Scripted runs stay silent, they are for pictures and timing
 	if (!application.capture_mode && !benchmark.enabled && !self_test.enabled) {
 		application.footstep_player.initialise();
-		application.controls_card_open = true;
+		application.name_entry_open = true;
 	}
 
 	// Custom design area: put your own character at model/character.glb
@@ -1240,7 +1247,10 @@ int main(int argument_count, char **argument_values)
 		};
 		application.previous_exit_door_state = application.exit_door.state;
 		// Hints wait behind controls card so arrival line is not missed
-		if (!application.controls_card_open) application.dialogue_director.update(delta_seconds, dialogue_situation);
+		if (!application.controls_card_open && !application.name_entry_open) application.dialogue_director.update(delta_seconds, dialogue_situation);
+		float name_card_target = application.name_entry_open ? 1.0f : 0.0f;
+		application.name_card_appear += (name_card_target - application.name_card_appear) * std::min(1.0f, delta_seconds * 9.0f);
+		if (std::fabs(name_card_target - application.name_card_appear) < 0.01f) application.name_card_appear = name_card_target;
 		float controls_card_target = application.controls_card_open ? 1.0f : 0.0f;
 		application.controls_card_appear += (controls_card_target - application.controls_card_appear) * std::min(1.0f, delta_seconds * 9.0f);
 		if (std::fabs(controls_card_target - application.controls_card_appear) < 0.01f) application.controls_card_appear = controls_card_target;
@@ -1299,10 +1309,21 @@ int main(int argument_count, char **argument_values)
 		application.frame_pipeline.render(frame_inputs, framebuffer_width, framebuffer_height);
 		bool capture_wants_dialogue = application.capture_mode && application.capture_step_index < application.capture_steps.size() && application.capture_steps[application.capture_step_index].show_dialogue;
 		if (capture_wants_dialogue) application.dialogue_director.finish_current_line();
-		if ((!application.capture_mode && !application.controls_card_open) || capture_wants_dialogue) {
+		if ((!application.capture_mode && !application.controls_card_open && !application.name_entry_open) || capture_wants_dialogue) {
 			application.dialogue_bubble.draw(application.dialogue_director.bubble_content(application.elapsed_seconds), framebuffer_width, framebuffer_height);
 		}
 		if (!application.capture_mode) draw_overlay_text(framebuffer_width, framebuffer_height);
+		if (application.name_card_appear > 0.0f) {
+			NameCardContent name_card;
+			name_card.title = "Hello";
+			name_card.heading = "What is your name?";
+			name_card.typed_name = application.typed_name;
+			name_card.hint_text = "Up to 12 letters";
+			name_card.footer_text = "Press Enter to start";
+			name_card.appear_amount = application.name_card_appear;
+			name_card.time_seconds = application.elapsed_seconds;
+			application.dialogue_bubble.draw_name_card(name_card, framebuffer_width, framebuffer_height);
+		}
 		if (application.controls_card_appear > 0.0f) {
 			application.controls_card_content.appear_amount = application.controls_card_appear;
 			application.controls_card_content.time_seconds = application.elapsed_seconds;
@@ -1349,8 +1370,25 @@ int main(int argument_count, char **argument_values)
 
 namespace {
 
+void character_callback(GLFWwindow *, unsigned int code_point)
+{
+	if (application.name_entry_open) application.typed_name = add_name_character(application.typed_name, code_point);
+}
+
 void key_callback(GLFWwindow *window, int key, int, int action, int)
 {
+	// While name card is open keys only edit the name, holding backspace repeats
+	if (application.name_entry_open) {
+		if (action == GLFW_RELEASE) return;
+		if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window, GL_TRUE);
+		if (key == GLFW_KEY_BACKSPACE) application.typed_name = remove_name_character(application.typed_name);
+		if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) && action == GLFW_PRESS) {
+			application.dialogue_director.set_speaker_name(finished_name(application.typed_name, player_speaker_name));
+			application.name_entry_open = false;
+			application.controls_card_open = true;
+		}
+		return;
+	}
 	if (action != GLFW_PRESS) return;
 	// While card is open, any key closes it and does nothing else, so a stray T does not turn tracing off
 	if (application.controls_card_open && key != GLFW_KEY_ESCAPE) {
@@ -1394,6 +1432,7 @@ void scroll_callback(GLFWwindow *, double, double offset_y)
 void mouse_button_callback(GLFWwindow *window, int button, int action, int)
 {
 	bool is_pressed = action == GLFW_PRESS;
+	if (application.name_entry_open) return;
 	// A click closes controls card and does not start a drag
 	if (is_pressed && application.controls_card_open) {
 		application.controls_card_open = false;

@@ -4,6 +4,7 @@
 #include <core/hash_noise.h>
 #include <core/dialogue_director.h>
 #include <core/controls_card_text.h>
+#include <core/player_name.h>
 #include <core/third_person_camera.h>
 #include <raytrace/bounding_volume_hierarchy.h>
 #include <raytrace/cpu_ray_tracer.h>
@@ -479,6 +480,32 @@ void test_controls_card()
 	}
 }
 
+void test_player_name()
+{
+	std::string typed_name;
+	for (char letter : std::string("Mia")) typed_name = add_name_character(typed_name, static_cast<unsigned char>(letter));
+	check(typed_name == "Mia", "typed letters build the name");
+	check(add_name_character("", ' ').empty(), "a name cannot start with a space");
+	check(add_name_character("Mia", 0x00e9) == "Mia", "letters the pixel font cannot draw are ignored");
+	check(add_name_character("Mia", 10) == "Mia", "control characters are ignored");
+	std::string full_name(player_name_letter_limit, 'a');
+	check(add_name_character(full_name, 'b') == full_name, "name stops at the letter limit");
+	check(remove_name_character("Mia") == "Mi", "backspace removes last letter");
+	check(remove_name_character("").empty(), "backspace on an empty name does nothing");
+	check(finished_name("Mia  ", "???") == "Mia", "trailing spaces are trimmed");
+	check(finished_name("", "???") == "???" && finished_name("   ", "???") == "???", "empty name keeps the fallback");
+
+	DialogueDirector director;
+	director.set_script(build_dialogue_script());
+	director.on_enter_world("house", false);
+	DialogueSituation situation;
+	situation.exit_door_visible = true;
+	director.update(1.0f / 60.0f, situation);
+	check(director.bubble_content(0.0f).speaker_name == player_speaker_name, "tag starts with the default name");
+	director.set_speaker_name("Mia");
+	check(director.bubble_content(0.0f).speaker_name == "Mia", "tag shows the chosen name");
+}
+
 void test_dialogue_director()
 {
 	DialogueDirector director;
@@ -667,6 +694,7 @@ int main()
 	run_test("third person camera", test_camera_follows_player);
 	run_test("dialogue director", test_dialogue_director);
 	run_test("controls card", test_controls_card);
+	run_test("player name", test_player_name);
 	run_test("idle fidgets", test_idle_fidgets);
 	run_test("world sequence data", test_world_sequence);
 	run_test("footstep sounds", test_footstep_sounds);

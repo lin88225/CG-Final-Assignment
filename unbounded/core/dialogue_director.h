@@ -32,12 +32,15 @@ public:
 	// Shows whole current line at once, used by capture mode
 	void finish_current_line();
 	DialogueBubbleContent bubble_content(float time_seconds) const;
+	// Name on tag of every bubble, starts as player_speaker_name
+	void set_speaker_name(const std::string &new_speaker_name) { speaker_name = new_speaker_name; }
 	bool is_showing_line() const { return current_line_phase != LinePhase::empty; }
 
 	// Puts a line in queue, wrapped to fit bubble
 	void say(const std::string &line_text);
 
 private:
+	std::string speaker_name = player_speaker_name;
 	enum class LinePhase { empty, opening, typing, waiting, closing };
 	void start_next_line();
 	static std::string wrap_to_bubble(const std::string &line_text);
