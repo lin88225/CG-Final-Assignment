@@ -1213,6 +1213,18 @@ MeshData build_house_furniture()
 	// Coat hook with tote bag between door and bed
 	add_oriented_prism(furniture_mesh, glm::vec3(0.84f, 1.6f, -1.89f), glm::vec3(0.84f, 1.64f, -1.8f), 5, 0.012f, 0.012f, handle_colour, 1.0f);
 	add_box(furniture_mesh, glm::vec3(0.84f, 1.36f, -1.84f), glm::vec3(0.09f, 0.17f, 0.025f), glm::vec3(0.88f, 0.82f, 0.7f), 1.0f);
+	// Tote bag detail, two straps up to hook, folded top band, stitched front pocket, round print and stripes
+	const glm::vec3 strap_colour(0.6f, 0.45f, 0.32f);
+	add_oriented_prism(furniture_mesh, glm::vec3(0.79f, 1.53f, -1.84f), glm::vec3(0.835f, 1.605f, -1.835f), 5, 0.008f, 0.008f, strap_colour, 1.0f);
+	add_oriented_prism(furniture_mesh, glm::vec3(0.89f, 1.53f, -1.84f), glm::vec3(0.845f, 1.605f, -1.835f), 5, 0.008f, 0.008f, strap_colour, 1.0f);
+	add_box(furniture_mesh, glm::vec3(0.84f, 1.5f, -1.84f), glm::vec3(0.092f, 0.02f, 0.027f), glm::vec3(0.8f, 0.74f, 0.62f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(0.84f, 1.28f, -1.812f), glm::vec3(0.06f, 0.05f, 0.004f), glm::vec3(0.8f, 0.72f, 0.58f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(0.84f, 1.33f, -1.8075f), glm::vec3(0.06f, 0.002f, 0.001f), strap_colour, 1.0f);
+	add_oriented_prism(furniture_mesh, glm::vec3(0.84f, 1.43f, -1.8145f), glm::vec3(0.84f, 1.43f, -1.8125f), 10, 0.04f, 0.04f, glm::vec3(0.35f, 0.55f, 0.55f), 1.0f);
+	add_oriented_prism(furniture_mesh, glm::vec3(0.84f, 1.43f, -1.8125f), glm::vec3(0.84f, 1.43f, -1.8115f), 10, 0.022f, 0.022f, glm::vec3(0.9f, 0.8f, 0.6f), 1.0f);
+	for (float stripe_height : { 1.2f, 1.225f }) {
+		add_box(furniture_mesh, glm::vec3(0.84f, stripe_height, -1.8142f), glm::vec3(0.09f, 0.006f, 0.0005f), glm::vec3(0.35f, 0.55f, 0.55f), 1.0f);
+	}
 
 	// Single bed in back right corner: legs, frame, headboard, mattress, duvet, pillow, plush rabbit
 	for (float leg_x : { 1.0f, 1.86f }) {
