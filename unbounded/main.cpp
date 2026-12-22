@@ -99,6 +99,9 @@ struct ApplicationState {
 	// Half walk cycles counted so far, a footstep sounds each time this changes
 	long long footfall_count = 0;
 	// Whether each foot was planted last frame, a step plays when one goes from lifted to planted
+	// How far body still hovers above tread after a step down, and which tread she stood on last
+	float stair_height_lag = 0.0f;
+	int previous_tread_index = 0;
 	std::vector<bool> foot_was_planted;
 	// Foot heights from last frame, used to see where each foot is heading
 	std::vector<float> previous_foot_heights;
@@ -274,6 +277,8 @@ void enter_world(int world_index)
 	const WorldDefinition &world = current_world();
 	application.world_streamer.begin_world(&world, application.world_visit_count, &application.prop_catalogue);
 	application.trace_trail.reset(world.trail_style, world.trail_colour);
+	application.stair_height_lag = 0.0f;
+	application.previous_tread_index = 0;
 
 	if (world.is_infinite) {
 		application.player_position = glm::vec3(0.0f, application.world_streamer.ground_height_at(0.0f, 0.0f), 0.0f);
@@ -435,9 +440,17 @@ void update_player(float delta_seconds)
 		proposed_position = door->block_movement(previous_position, proposed_position);
 	}
 	proposed_position.y = application.world_streamer.ground_height_at(proposed_position.x, proposed_position.z);
-	// Stairs: glide down a ramp through tread centres, stepping height felt jerky
+	// Stairs: feet always rest on tread top, so they never sink into a step
+	// Walking down, body eases over each drop instead of snapping, which also keeps it from looking harsh
 	if (current_world().descent_rise_per_metre > 0.0f) {
-		proposed_position.y = current_world().ground_level + current_world().descent_rise_per_metre * proposed_position.z;
+		double absolute_depth = proposed_position.z + application.world_streamer.absolute_origin().y;
+		int tread_index = static_cast<int>(std::floor(absolute_depth / current_world().descent_tread_depth));
+		float tread_drop = current_world().descent_rise_per_metre * current_world().descent_tread_depth;
+		if (tread_index < application.previous_tread_index) application.stair_height_lag += tread_drop * static_cast<float>(application.previous_tread_index - tread_index);
+		else if (tread_index > application.previous_tread_index) application.stair_height_lag = 0.0f;
+		application.previous_tread_index = tread_index;
+		application.stair_height_lag = std::min(application.stair_height_lag, 2.0f * tread_drop) * std::exp(-delta_seconds * 16.0f);
+		proposed_position.y += application.stair_height_lag;
 	}
 	application.player_position = proposed_position;
 
