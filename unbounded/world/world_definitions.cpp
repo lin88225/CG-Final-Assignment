@@ -210,7 +210,6 @@ void PropCatalogue::build_all_props()
 	PropMaterial frame_material;
 	frame_material.collision_radius = 0.0f;
 	add_prop("empty_door_frame", prop_meshes::build_empty_door_frame(), frame_material);
-	add_prop("stepping_slab", prop_meshes::build_stepping_slab(), PropMaterial());
 	add_prop("outside_ground", prop_meshes::build_outside_ground(), PropMaterial());
 
 	PropMaterial door_frame_material;
@@ -655,13 +654,6 @@ WorldDefinition make_sky_mirror_world()
 	orb_rule.maximum_scale = 2.2f;
 	orb_rule.sink_depth = 0.35f;
 	sky_world.scatter_rules.push_back(orb_rule);
-
-	ScatterRule slab_rule;
-	slab_rule.prop_name = "stepping_slab";
-	slab_rule.count_per_chunk = 1.5f;
-	slab_rule.minimum_scale = 0.6f;
-	slab_rule.maximum_scale = 1.6f;
-	sky_world.scatter_rules.push_back(slab_rule);
 
 	sky_world.particle_style = ParticleStyle::none;
 	sky_world.trail_style = TrailStyle::ripples;

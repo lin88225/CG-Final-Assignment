@@ -1466,13 +1466,6 @@ MeshData build_empty_door_frame()
 	return frame_mesh;
 }
 
-MeshData build_stepping_slab()
-{
-	MeshData slab_mesh;
-	add_box(slab_mesh, glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.6f, 0.06f, 0.4f), glm::vec3(0.9f, 0.93f, 0.97f), 1.0f);
-	return slab_mesh;
-}
-
 MeshData build_outside_ground()
 {
 	MeshData ground_mesh;

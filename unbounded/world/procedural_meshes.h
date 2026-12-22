@@ -83,7 +83,6 @@ namespace prop_meshes {
 	MeshData build_door_leaf();
 	MeshData build_door_light_plane();
 	MeshData build_empty_door_frame();
-	MeshData build_stepping_slab();
 	MeshData build_outside_ground();
 
 }
