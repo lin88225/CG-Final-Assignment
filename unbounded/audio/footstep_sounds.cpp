@@ -103,31 +103,33 @@ void build_sand(std::vector<float> &samples, SeededRandom &random_source)
 	}
 }
 
-// Snow: many tiny cracks packed into a short crunch over a dull thump
+// Snow: dry packed crunch, many sharp crisp cracks with no hiss or tail, over a quiet thump
 void build_snow(std::vector<float> &samples, SeededRandom &random_source)
 {
-	samples.assign(seconds_to_samples(0.32f), 0.0f);
-	int crack_count = 40 + static_cast<int>(random_source.next_unit_float() * 40.0f);
-	OnePoleFilter bright_filter, top_filter;
-	bright_filter.set_cutoff(1500.0f);
-	top_filter.set_cutoff(6500.0f);
+	samples.assign(seconds_to_samples(0.26f), 0.0f);
+	int crack_count = 28 + static_cast<int>(random_source.next_unit_float() * 24.0f);
 	for (int crack_index = 0; crack_index < crack_count; ++crack_index) {
 		// Cracks bunch near start and thin out, like snow packing down
-		float crack_time = 0.2f * std::pow(random_source.next_unit_float(), 1.6f);
-		float crack_amplitude = random_source.next_range(0.2f, 1.0f) * (1.0f - crack_time * 3.5f);
+		float crack_time = 0.15f * std::pow(random_source.next_unit_float(), 1.5f);
+		// Few loud cracks and many small ones, so crunch has grit
+		float crack_amplitude = 0.12f + std::pow(random_source.next_unit_float(), 2.5f);
+		float ring_hertz = random_source.next_range(2500.0f, 5500.0f);
 		int crack_start = seconds_to_samples(crack_time);
-		for (int offset = 0; offset < seconds_to_samples(0.004f) && crack_start + offset < static_cast<int>(samples.size()); ++offset) {
+		float ring_phase = 0.0f;
+		for (int offset = 0; offset < seconds_to_samples(0.003f) && crack_start + offset < static_cast<int>(samples.size()); ++offset) {
 			float time_seconds = static_cast<float>(offset) / footstep_sample_rate;
-			samples[crack_start + offset] += crack_amplitude * random_source.next_range(-1.0f, 1.0f) * std::exp(-time_seconds / 0.0008f);
+			ring_phase += two_pi * ring_hertz / footstep_sample_rate;
+			float crack_body = 0.6f * random_source.next_range(-1.0f, 1.0f) + 0.6f * std::sin(ring_phase);
+			samples[crack_start + offset] += crack_amplitude * crack_body * std::exp(-time_seconds / 0.0005f);
 		}
 	}
-	// Band between 1.5 and 6.5 kHz is where packed snow squeaks, rest is cut so it never hisses
-	for (float &sample_value : samples) sample_value = top_filter.low_pass(bright_filter.high_pass(sample_value) + 0.25f * sample_value);
-	OnePoleFilter second_top_filter;
-	second_top_filter.set_cutoff(4500.0f);
-	for (float &sample_value : samples) sample_value = second_top_filter.low_pass(sample_value);
-	// Dull thump added after filtering, so band filter does not thin it out
-	add_sine_blip(samples, 0.0f, 85.0f, 60.0f, 0.03f, 0.12f);
+	// Low cut keeps crunch thin and dry, top is left open so cracks stay crisp
+	OnePoleFilter low_cut_filter, top_filter;
+	low_cut_filter.set_cutoff(1200.0f);
+	top_filter.set_cutoff(9000.0f);
+	for (float &sample_value : samples) sample_value = top_filter.low_pass(low_cut_filter.high_pass(sample_value));
+	// Quiet dull thump added after filtering, so low cut does not remove it
+	add_sine_blip(samples, 0.0f, 85.0f, 60.0f, 0.025f, 0.06f);
 }
 
 // Flowers and grass: airy rustle of stems brushing legs, with a soft footfall under it
@@ -172,30 +174,31 @@ void build_stone(std::vector<float> &samples, SeededRandom &random_source)
 	}
 }
 
-// Water: soft wash of a foot pressing in, then a few small bubbles that rise in pitch
+// Water: quick splash, then small droplets that chirp upward in pitch like bubbles popping
 void build_water(std::vector<float> &samples, SeededRandom &random_source, bool shin_deep)
 {
 	float length_seconds = shin_deep ? 0.5f : 0.3f;
 	samples.assign(seconds_to_samples(length_seconds), 0.0f);
-	OnePoleFilter wash_filter, wash_filter_second, rumble_filter;
+	OnePoleFilter splash_filter, splash_filter_second, rumble_filter;
 	rumble_filter.set_cutoff(250.0f);
-	float wash_decay = shin_deep ? 0.09f : 0.05f;
-	float wash_attack = shin_deep ? 0.03f : 0.015f;
+	float splash_decay = shin_deep ? 0.08f : 0.04f;
 	for (int sample_index = 0; sample_index < static_cast<int>(samples.size()); ++sample_index) {
 		float time_seconds = static_cast<float>(sample_index) / footstep_sample_rate;
-		// Two filter passes keep wash smooth, cutoff falls as water settles
-		wash_filter.set_cutoff(500.0f + 1700.0f * std::exp(-time_seconds / 0.07f));
-		wash_filter_second.smoothing = wash_filter.smoothing;
+		// Splash is bright at impact and darkens as spray settles
+		splash_filter.set_cutoff((shin_deep ? 500.0f : 900.0f) + 4000.0f * std::exp(-time_seconds / 0.05f));
+		splash_filter_second.smoothing = splash_filter.smoothing;
 		float noise = random_source.next_range(-1.0f, 1.0f);
-		float wash = wash_filter_second.low_pass(wash_filter.low_pass(noise)) * attack_decay_envelope(time_seconds, wash_attack, wash_decay);
-		// Low push of water being moved aside
-		float push = rumble_filter.low_pass(noise) * attack_decay_envelope(time_seconds, 0.02f, 0.06f);
-		samples[sample_index] = wash + 2.0f * push;
+		// Rough crackle of tiny drops gives splash its spatter
+		float crackle = random_source.next_unit_float() < 0.03f ? 2.0f * noise : 0.0f;
+		float splash = splash_filter_second.low_pass(splash_filter.low_pass(noise + crackle)) * attack_decay_envelope(time_seconds, 0.006f, splash_decay);
+		float push = rumble_filter.low_pass(noise) * attack_decay_envelope(time_seconds, 0.015f, 0.05f);
+		samples[sample_index] = splash + (shin_deep ? 1.5f : 0.6f) * push;
 	}
-	int bubble_count = shin_deep ? 2 + static_cast<int>(random_source.next_unit_float() * 3.0f) : static_cast<int>(random_source.next_unit_float() * 2.0f);
-	for (int bubble_index = 0; bubble_index < bubble_count; ++bubble_index) {
-		float bubble_hertz = random_source.next_range(300.0f, 700.0f);
-		add_sine_blip(samples, random_source.next_range(0.04f, length_seconds * 0.6f), bubble_hertz, bubble_hertz * 1.35f, random_source.next_range(0.015f, 0.03f), random_source.next_range(0.04f, 0.1f));
+	int droplet_count = shin_deep ? 5 + static_cast<int>(random_source.next_unit_float() * 4.0f) : 3 + static_cast<int>(random_source.next_unit_float() * 3.0f);
+	for (int droplet_index = 0; droplet_index < droplet_count; ++droplet_index) {
+		float droplet_hertz = shin_deep ? random_source.next_range(400.0f, 1200.0f) : random_source.next_range(900.0f, 2600.0f);
+		float droplet_start = random_source.next_range(0.01f, length_seconds * 0.7f);
+		add_sine_blip(samples, droplet_start, droplet_hertz, droplet_hertz * random_source.next_range(1.5f, 2.1f), random_source.next_range(0.006f, 0.014f), random_source.next_range(0.15f, 0.4f));
 	}
 }
 
