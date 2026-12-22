@@ -103,33 +103,31 @@ void build_sand(std::vector<float> &samples, SeededRandom &random_source)
 	}
 }
 
-// Snow: dry packed crunch, many sharp crisp cracks with no hiss or tail, over a quiet thump
+// Snow: many tiny cracks packed into a short crunch over a dull thump
 void build_snow(std::vector<float> &samples, SeededRandom &random_source)
 {
-	samples.assign(seconds_to_samples(0.26f), 0.0f);
-	int crack_count = 28 + static_cast<int>(random_source.next_unit_float() * 24.0f);
+	samples.assign(seconds_to_samples(0.32f), 0.0f);
+	int crack_count = 40 + static_cast<int>(random_source.next_unit_float() * 40.0f);
+	OnePoleFilter bright_filter, top_filter;
+	bright_filter.set_cutoff(1500.0f);
+	top_filter.set_cutoff(6500.0f);
 	for (int crack_index = 0; crack_index < crack_count; ++crack_index) {
 		// Cracks bunch near start and thin out, like snow packing down
-		float crack_time = 0.15f * std::pow(random_source.next_unit_float(), 1.5f);
-		// Few loud cracks and many small ones, so crunch has grit
-		float crack_amplitude = 0.12f + std::pow(random_source.next_unit_float(), 2.5f);
-		float ring_hertz = random_source.next_range(2500.0f, 5500.0f);
+		float crack_time = 0.2f * std::pow(random_source.next_unit_float(), 1.6f);
+		float crack_amplitude = random_source.next_range(0.2f, 1.0f) * (1.0f - crack_time * 3.5f);
 		int crack_start = seconds_to_samples(crack_time);
-		float ring_phase = 0.0f;
-		for (int offset = 0; offset < seconds_to_samples(0.003f) && crack_start + offset < static_cast<int>(samples.size()); ++offset) {
+		for (int offset = 0; offset < seconds_to_samples(0.004f) && crack_start + offset < static_cast<int>(samples.size()); ++offset) {
 			float time_seconds = static_cast<float>(offset) / footstep_sample_rate;
-			ring_phase += two_pi * ring_hertz / footstep_sample_rate;
-			float crack_body = 0.6f * random_source.next_range(-1.0f, 1.0f) + 0.6f * std::sin(ring_phase);
-			samples[crack_start + offset] += crack_amplitude * crack_body * std::exp(-time_seconds / 0.0005f);
+			samples[crack_start + offset] += crack_amplitude * random_source.next_range(-1.0f, 1.0f) * std::exp(-time_seconds / 0.0008f);
 		}
 	}
-	// Low cut keeps crunch thin and dry, top is left open so cracks stay crisp
-	OnePoleFilter low_cut_filter, top_filter;
-	low_cut_filter.set_cutoff(1200.0f);
-	top_filter.set_cutoff(9000.0f);
-	for (float &sample_value : samples) sample_value = top_filter.low_pass(low_cut_filter.high_pass(sample_value));
-	// Quiet dull thump added after filtering, so low cut does not remove it
-	add_sine_blip(samples, 0.0f, 85.0f, 60.0f, 0.025f, 0.06f);
+	// Band between 1.5 and 6.5 kHz is where packed snow squeaks, rest is cut so it never hisses
+	for (float &sample_value : samples) sample_value = top_filter.low_pass(bright_filter.high_pass(sample_value) + 0.25f * sample_value);
+	OnePoleFilter second_top_filter;
+	second_top_filter.set_cutoff(4500.0f);
+	for (float &sample_value : samples) sample_value = second_top_filter.low_pass(sample_value);
+	// Dull thump added after filtering, so band filter does not thin it out
+	add_sine_blip(samples, 0.0f, 85.0f, 60.0f, 0.03f, 0.12f);
 }
 
 // Flowers and grass: airy rustle of stems brushing legs, with a soft footfall under it
