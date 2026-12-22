@@ -1187,8 +1187,28 @@ MeshData build_house_furniture()
 	add_double_sided_triangle(furniture_mesh, glm::vec3(-1.73f, 1.79f, -1.8835f), glm::vec3(-1.69f, 1.85f, -1.8835f), glm::vec3(-1.63f, 1.79f, -1.8835f), glm::vec3(0.08f, 0.12f, 0.2f));
 	add_box(furniture_mesh, glm::vec3(-1.55f, 1.745f, -1.8895f), glm::vec3(0.11f, 0.01f, 0.0006f), glm::vec3(0.25f, 0.22f, 0.3f), 1.0f);
 	add_box(furniture_mesh, glm::vec3(-1.55f, 1.712f, -1.8895f), glm::vec3(0.07f, 0.005f, 0.0006f), glm::vec3(0.45f, 0.4f, 0.45f), 1.0f);
-	add_box(furniture_mesh, glm::vec3(-1.05f, 1.9f, -1.89f), glm::vec3(0.14f, 0.18f, 0.012f), dark_wood_colour, 1.0f);
-	add_box(furniture_mesh, glm::vec3(-1.05f, 1.9f, -1.876f), glm::vec3(0.11f, 0.14f, 0.004f), glm::vec3(0.75f, 0.82f, 0.88f), 1.0f);
+	// Wall calendar with a picture, month bar, grid of days and a circled date, hung from two rings
+	const glm::vec3 calendar_centre(-1.05f, 1.9f, -1.885f);
+	add_box(furniture_mesh, calendar_centre, glm::vec3(0.13f, 0.17f, 0.004f), glm::vec3(0.96f, 0.94f, 0.88f), 1.0f);
+	add_box(furniture_mesh, calendar_centre + glm::vec3(0.0f, 0.085f, 0.0045f), glm::vec3(0.115f, 0.065f, 0.0005f), glm::vec3(0.5f, 0.66f, 0.62f), 1.0f);
+	add_double_sided_triangle(furniture_mesh, calendar_centre + glm::vec3(-0.1f, 0.02f, 0.0052f), calendar_centre + glm::vec3(-0.04f, 0.1f, 0.0052f), calendar_centre + glm::vec3(0.02f, 0.02f, 0.0052f), glm::vec3(0.3f, 0.45f, 0.45f));
+	add_double_sided_triangle(furniture_mesh, calendar_centre + glm::vec3(-0.03f, 0.02f, 0.0054f), calendar_centre + glm::vec3(0.045f, 0.12f, 0.0054f), calendar_centre + glm::vec3(0.11f, 0.02f, 0.0054f), glm::vec3(0.22f, 0.36f, 0.4f));
+	add_prism(furniture_mesh, calendar_centre + glm::vec3(0.07f, 0.12f, 0.0048f), 8, 0.016f, 0.016f, 0.0008f, glm::vec3(0.95f, 0.85f, 0.55f), 1.0f);
+	add_box(furniture_mesh, calendar_centre + glm::vec3(0.0f, -0.003f, 0.0045f), glm::vec3(0.115f, 0.011f, 0.0005f), glm::vec3(0.72f, 0.3f, 0.28f), 1.0f);
+	for (int day_row = 0; day_row < 5; ++day_row) {
+		for (int day_column = 0; day_column < 7; ++day_column) {
+			bool is_weekend = day_column >= 5;
+			glm::vec3 day_colour = is_weekend ? glm::vec3(0.72f, 0.3f, 0.28f) : glm::vec3(0.35f, 0.32f, 0.34f);
+			add_box(furniture_mesh, calendar_centre + glm::vec3(-0.099f + day_column * 0.033f, -0.04f - day_row * 0.026f, 0.0045f), glm::vec3(0.009f, 0.007f, 0.0005f), day_colour, 1.0f);
+		}
+	}
+	// Circled date in red
+	add_oriented_prism(furniture_mesh, calendar_centre + glm::vec3(0.033f, -0.092f, 0.0049f), calendar_centre + glm::vec3(0.033f, -0.092f, 0.0056f), 10, 0.016f, 0.016f, glm::vec3(0.8f, 0.25f, 0.25f), 1.0f);
+	add_oriented_prism(furniture_mesh, calendar_centre + glm::vec3(0.033f, -0.092f, 0.0056f), calendar_centre + glm::vec3(0.033f, -0.092f, 0.0062f), 10, 0.012f, 0.012f, glm::vec3(0.96f, 0.94f, 0.88f), 1.0f);
+	add_box(furniture_mesh, calendar_centre + glm::vec3(0.033f, -0.092f, 0.0066f), glm::vec3(0.009f, 0.007f, 0.0004f), glm::vec3(0.35f, 0.32f, 0.34f), 1.0f);
+	for (float ring_side : { -1.0f, 1.0f }) {
+		add_box(furniture_mesh, calendar_centre + glm::vec3(ring_side * 0.05f, 0.17f, 0.002f), glm::vec3(0.006f, 0.008f, 0.004f), glm::vec3(0.2f), 1.0f);
+	}
 
 	// Coat hook with tote bag between door and bed
 	add_oriented_prism(furniture_mesh, glm::vec3(0.84f, 1.6f, -1.89f), glm::vec3(0.84f, 1.64f, -1.8f), 5, 0.012f, 0.012f, handle_colour, 1.0f);
@@ -1265,8 +1285,17 @@ MeshData build_house_furniture()
 		add_box(furniture_mesh, glm::vec3(slipper_x, 0.03f, 0.25f), glm::vec3(0.045f, 0.03f, 0.11f), glm::vec3(0.85f, 0.7f, 0.72f), 1.0f);
 	}
 	// Clock on back wall above bed, shelf on right wall above bed
+	// Clock with dark rim and hour ticks
+	add_oriented_prism(furniture_mesh, glm::vec3(1.43f, 1.75f, -1.9f), glm::vec3(1.43f, 1.75f, -1.865f), 16, 0.145f, 0.145f, dark_wood_colour, 1.0f);
 	add_oriented_prism(furniture_mesh, glm::vec3(1.43f, 1.75f, -1.9f), glm::vec3(1.43f, 1.75f, -1.86f), 12, 0.13f, 0.13f, glm::vec3(0.96f, 0.95f, 0.92f), 1.0f);
 	add_oriented_prism(furniture_mesh, glm::vec3(1.43f, 1.75f, -1.86f), glm::vec3(1.43f, 1.75f, -1.855f), 12, 0.11f, 0.11f, glm::vec3(0.98f, 0.98f, 0.97f), 1.0f);
+	for (int tick_index = 0; tick_index < 12; ++tick_index) {
+		float tick_angle = full_turn_radians * tick_index / 12.0f;
+		float tick_length = tick_index % 3 == 0 ? 0.018f : 0.009f;
+		glm::vec3 tick_outer(1.43f + std::sin(tick_angle) * 0.1f, 1.75f + std::cos(tick_angle) * 0.1f, -1.8535f);
+		glm::vec3 tick_inner(1.43f + std::sin(tick_angle) * (0.1f - tick_length), 1.75f + std::cos(tick_angle) * (0.1f - tick_length), -1.8535f);
+		add_oriented_prism(furniture_mesh, tick_inner, tick_outer, 4, 0.0025f, 0.0025f, glm::vec3(0.2f), 1.0f);
+	}
 	add_box(furniture_mesh, glm::vec3(1.43f, 1.79f, -1.85f), glm::vec3(0.006f, 0.045f, 0.003f), glm::vec3(0.2f), 1.0f);
 	add_box(furniture_mesh, glm::vec3(1.46f, 1.75f, -1.85f), glm::vec3(0.03f, 0.006f, 0.003f), glm::vec3(0.2f), 1.0f);
 	add_box(furniture_mesh, glm::vec3(1.8f, 1.35f, -0.9f), glm::vec3(0.1f, 0.02f, 0.4f), wood_colour, 1.0f);
