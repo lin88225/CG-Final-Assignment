@@ -25,7 +25,10 @@ public:
 	void submit_snapshot(std::shared_ptr<TracerSceneSnapshot> scene_snapshot, bool restart_accumulation);
 	// Copies newest finished image if one is ready, returns false otherwise
 	// Size comes with image, so a resize on tracer thread never mismatches pixels read here
-	bool take_finished_image(std::vector<glm::vec3> &output_pixels, int &samples_per_pixel, int &image_width_out, int &image_height_out);
+	// Optional extras describe the camera of this same image, so it can be warped to a newer camera while it is on screen
+	// Distances are metres from camera to first hit per pixel, negative where the ray missed
+	bool take_finished_image(std::vector<glm::vec3> &output_pixels, int &samples_per_pixel, int &image_width_out, int &image_height_out,
+		std::vector<float> *output_distances = nullptr, glm::mat4 *output_view_projection = nullptr, glm::vec3 *output_camera_position = nullptr);
 	void resize(int new_image_width, int new_image_height);
 	// Drops old snapshot, history and unread image so a new world never shows ghost of last one
 	void forget_everything();
@@ -115,6 +118,9 @@ private:
 
 	std::mutex output_mutex;
 	std::vector<glm::vec3> finished_pixels;
+	std::vector<float> finished_distances;
+	glm::mat4 finished_view_projection = glm::mat4(1.0f);
+	glm::vec3 finished_camera_position = glm::vec3(0.0f);
 	int finished_samples_per_pixel = 0;
 	bool has_unread_image = false;
 	// Counts calls to forget_everything, tracer thread compares it with last value it acted on

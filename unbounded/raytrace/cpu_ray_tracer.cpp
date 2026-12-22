@@ -256,7 +256,8 @@ void CpuRayTracer::submit_snapshot(std::shared_ptr<TracerSceneSnapshot> scene_sn
 	snapshot_ready_signal.notify_one();
 }
 
-bool CpuRayTracer::take_finished_image(std::vector<glm::vec3> &output_pixels, int &samples_per_pixel, int &image_width_out, int &image_height_out)
+bool CpuRayTracer::take_finished_image(std::vector<glm::vec3> &output_pixels, int &samples_per_pixel, int &image_width_out, int &image_height_out,
+	std::vector<float> *output_distances, glm::mat4 *output_view_projection, glm::vec3 *output_camera_position)
 {
 	std::lock_guard<std::mutex> output_lock(output_mutex);
 	if (!has_unread_image) return false;
@@ -264,6 +265,9 @@ bool CpuRayTracer::take_finished_image(std::vector<glm::vec3> &output_pixels, in
 	samples_per_pixel = finished_samples_per_pixel;
 	image_width_out = finished_width;
 	image_height_out = finished_height;
+	if (output_distances) *output_distances = finished_distances;
+	if (output_view_projection) *output_view_projection = finished_view_projection;
+	if (output_camera_position) *output_camera_position = finished_camera_position;
 	has_unread_image = false;
 	return true;
 }
@@ -707,6 +711,12 @@ void CpuRayTracer::tracer_loop()
 			} else {
 				finished_pixels = accumulation_sums;
 			}
+			finished_distances.resize(primary_surfaces.size());
+			for (size_t pixel_index = 0; pixel_index < primary_surfaces.size(); ++pixel_index) {
+				finished_distances[pixel_index] = primary_surfaces[pixel_index].has_hit ? primary_surfaces[pixel_index].distance : -1.0f;
+			}
+			finished_view_projection = history_view_projection;
+			finished_camera_position = history_camera_position;
 			finished_samples_per_pixel = accumulated_sample_count;
 			finished_width = width;
 			finished_height = height;
