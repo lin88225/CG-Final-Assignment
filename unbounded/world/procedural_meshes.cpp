@@ -560,7 +560,22 @@ MeshData build_flower_clump(uint32_t shape_seed, bool is_distant_version)
 		glm::vec3 stem_base(shape_random.next_range(-0.55f, 0.55f), 0.0f, shape_random.next_range(-0.55f, 0.55f));
 		float stem_height = shape_random.next_range(0.35f, 0.6f);
 		glm::vec3 head_centre = stem_base + glm::vec3(shape_random.next_range(-0.05f, 0.05f), stem_height, shape_random.next_range(-0.05f, 0.05f));
-		add_double_sided_triangle(clump_mesh, stem_base + glm::vec3(-0.015f, 0.0f, 0.0f), stem_base + glm::vec3(0.015f, 0.0f, 0.0f), head_centre, stem_colour);
+		if (is_distant_version) {
+			add_double_sided_triangle(clump_mesh, stem_base + glm::vec3(-0.015f, 0.0f, 0.0f), stem_base + glm::vec3(0.015f, 0.0f, 0.0f), head_centre, stem_colour);
+		} else {
+			// Stem in three tapering segments, so it can curve as it folds over
+			for (int segment_index = 0; segment_index < 3; ++segment_index) {
+				float start_fraction = segment_index / 3.0f;
+				float end_fraction = (segment_index + 1) / 3.0f;
+				glm::vec3 start_point = glm::mix(stem_base, head_centre, start_fraction);
+				glm::vec3 end_point = glm::mix(stem_base, head_centre, end_fraction);
+				float start_half_width = 0.015f * (1.0f - 0.55f * start_fraction);
+				float end_half_width = 0.015f * (1.0f - 0.55f * end_fraction);
+				glm::vec3 width_direction(1.0f, 0.0f, 0.0f);
+				add_double_sided_triangle(clump_mesh, start_point - width_direction * start_half_width, start_point + width_direction * start_half_width, end_point + width_direction * end_half_width, stem_colour);
+				add_double_sided_triangle(clump_mesh, start_point - width_direction * start_half_width, end_point + width_direction * end_half_width, end_point - width_direction * end_half_width, stem_colour);
+			}
+		}
 		// Spider lily head: six petals that curl back in two segments, plus long upturned stamens
 		float head_rotation = shape_random.next_range(0.0f, full_turn_radians);
 		for (int petal_index = 0; petal_index < 6; ++petal_index) {

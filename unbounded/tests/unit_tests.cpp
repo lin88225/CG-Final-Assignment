@@ -14,6 +14,7 @@
 #include <world/procedural_meshes.h>
 #include <world/static_mesh_loader.h>
 #include <world/dialogue_lines.h>
+#include <world/flower_flattening.h>
 #include <audio/footstep_sounds.h>
 #include <character/idle_fidget.h>
 #include <core/resource_paths.h>
@@ -480,6 +481,20 @@ void test_controls_card()
 	}
 }
 
+void test_flower_flattening()
+{
+	std::vector<glm::vec3> fully_pressed = { glm::vec3(0.0f, 0.0f, 1.0f) };
+	std::vector<glm::vec3> half_pressed = { glm::vec3(0.0f, 0.0f, 0.5f) };
+	glm::vec3 flower_head(0.1f, 0.5f, 0.0f);
+	glm::vec3 folded = flatten_plant_vertex(flower_head, 0.0f, fully_pressed);
+	glm::vec3 leaning = flatten_plant_vertex(flower_head, 0.0f, half_pressed);
+	check(folded.y < leaning.y && leaning.y < flower_head.y, "flower head lowers in steps as mark presses harder");
+	check(folded.y < 0.15f, "fully pressed flower head lies near ground");
+	check(std::fabs(flatten_plant_vertex(glm::vec3(0.1f, 0.0f, 0.0f), 0.0f, fully_pressed).y) < 0.03f, "stem base stays on ground");
+	glm::vec3 far_flower = flatten_plant_vertex(glm::vec3(3.0f, 0.5f, 0.0f), 0.0f, fully_pressed);
+	check(far_flower.y == 0.5f, "flower far from any mark stands up");
+}
+
 void test_player_name()
 {
 	std::string typed_name;
@@ -695,6 +710,7 @@ int main()
 	run_test("dialogue director", test_dialogue_director);
 	run_test("controls card", test_controls_card);
 	run_test("player name", test_player_name);
+	run_test("flower flattening", test_flower_flattening);
 	run_test("idle fidgets", test_idle_fidgets);
 	run_test("world sequence data", test_world_sequence);
 	run_test("footstep sounds", test_footstep_sounds);

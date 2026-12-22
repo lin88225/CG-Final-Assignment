@@ -486,7 +486,7 @@ void WorldStreamer::upload_instances()
 // Props at least this big, in metres of bounding radius, show in reflections at any distance
 const float far_trace_landmark_radius = 4.0f;
 
-void WorldStreamer::append_tracer_triangles(glm::vec3 centre, float radius, uint32_t ground_material_index, std::vector<TracerTriangle> &output_triangles, const std::vector<glm::vec2> &bend_marks) const
+void WorldStreamer::append_tracer_triangles(glm::vec3 centre, float radius, uint32_t ground_material_index, std::vector<TracerTriangle> &output_triangles, const std::vector<glm::vec3> &bend_marks) const
 {
 	if (!active_world) {
 		return;

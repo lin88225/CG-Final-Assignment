@@ -17,7 +17,7 @@ uniform vec3 wind_direction;
 uniform vec2 snap_resolution;
 uniform float vertex_snap_enabled;
 // Footsteps through flowers as local x and z
-uniform vec2 bend_marks[128];
+uniform vec3 bend_marks[128];
 uniform int bend_mark_count;
 // Set for door leaf only, plane of its doorway
 uniform float portal_enabled;
@@ -39,21 +39,25 @@ void main()
 	float sway_wave = sin(time_seconds * 1.6 + placed_position.x * 0.35 + placed_position.z * 0.22) + 0.4 * sin(time_seconds * 3.1 + placed_position.z);
 	placed_position.xz += wind_direction.xz * sway_amount * sway_wave * 0.3;
 
-	// Plants with strong sway lie down where she has walked, ground and doors have no sway
+	// Plants with strong sway fold over where she has walked, ground and doors have no sway
+	// Each mark is x, z and how far pressed, a vertex hinges about its own ground point so stems lean in steps
 	if (instance_tint_and_sway.w > 0.1) {
 		float flatten_amount = 0.0;
 		vec2 push_direction = vec2(0.0);
 		for (int mark_index = 0; mark_index < bend_mark_count; ++mark_index) {
-			vec2 offset = placed_position.xz - bend_marks[mark_index];
+			vec2 offset = placed_position.xz - bend_marks[mark_index].xy;
 			float distance_to_mark = length(offset);
-			float amount = 1.0 - smoothstep(0.3, 0.75, distance_to_mark);
+			float amount = (1.0 - smoothstep(0.3, 0.75, distance_to_mark)) * bend_marks[mark_index].z;
 			if (amount > flatten_amount) {
 				flatten_amount = amount;
 				push_direction = offset / max(distance_to_mark, 0.001);
 			}
 		}
-		placed_position.y = mix(placed_position.y, instance_matrix_column_3.y + 0.04, flatten_amount * 0.9);
-		placed_position.xz += push_direction * flatten_amount * 0.12;
+		float plant_height = max(placed_position.y - instance_matrix_column_3.y, 0.0);
+		// Tips fold further than stem bases, so a stem curves as it goes down
+		float fold_angle = flatten_amount * 1.45 * mix(0.6, 1.0, clamp(plant_height / 0.5, 0.0, 1.0));
+		placed_position.y = instance_matrix_column_3.y + plant_height * cos(fold_angle) + 0.02 * flatten_amount * clamp(plant_height / 0.1, 0.0, 1.0);
+		placed_position.xz += push_direction * plant_height * sin(fold_angle);
 	}
 
 	// Slide points behind doorway along view ray to just in front of black panel, screen position is unchanged

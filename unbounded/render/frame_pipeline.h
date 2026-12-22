@@ -45,7 +45,7 @@ struct FrameInputs {
 	// Height of standing water surface in local coordinates, set when world has standing water
 	float standing_water_level = 0.0f;
 	// Footsteps that flatten flowers, local x and z, empty in other worlds
-	std::vector<glm::vec2> bend_marks;
+	std::vector<glm::vec3> bend_marks;
 	float time_seconds = 0.0f;
 	GLuint traced_texture = 0;
 	float traced_blend_weight = 0.0f;

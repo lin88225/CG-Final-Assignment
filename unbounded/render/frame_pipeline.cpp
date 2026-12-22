@@ -510,7 +510,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		glUniform3fv(scene_program->wind_direction, 1, glm::value_ptr(raster_wind));
 		int bend_mark_count = static_cast<int>(frame_inputs.bend_marks.size());
 		glUniform1i(glGetUniformLocation(scene_program->program_id, "bend_mark_count"), bend_mark_count);
-		if (bend_mark_count > 0) glUniform2fv(glGetUniformLocation(scene_program->program_id, "bend_marks"), bend_mark_count, glm::value_ptr(frame_inputs.bend_marks[0]));
+		if (bend_mark_count > 0) glUniform3fv(glGetUniformLocation(scene_program->program_id, "bend_marks"), bend_mark_count, glm::value_ptr(frame_inputs.bend_marks[0]));
 		glUniform2f(scene_program->snap_resolution, static_cast<float>(internal_width), static_cast<float>(internal_height));
 		// Vertex snap stays off, it made distant geometry crawl while camera moved
 		glUniform1f(scene_program->vertex_snap_enabled, 0.0f);
