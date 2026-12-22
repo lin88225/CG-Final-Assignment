@@ -27,6 +27,8 @@ public:
 	// Size comes with image, so a resize on tracer thread never mismatches pixels read here
 	bool take_finished_image(std::vector<glm::vec3> &output_pixels, int &samples_per_pixel, int &image_width_out, int &image_height_out);
 	void resize(int new_image_width, int new_image_height);
+	// Drops old snapshot, history and unread image so a new world never shows ghost of last one
+	void forget_everything();
 
 	void set_denoise_enabled(bool enabled) { denoise_enabled = enabled; }
 	// Paused tracer sleeps instead of burning CPU when tracing is switched off
@@ -115,6 +117,9 @@ private:
 	std::vector<glm::vec3> finished_pixels;
 	int finished_samples_per_pixel = 0;
 	bool has_unread_image = false;
+	// Counts calls to forget_everything, tracer thread compares it with last value it acted on
+	std::atomic<uint64_t> forget_count{ 0 };
+	uint64_t handled_forget_count = 0;
 
 	std::atomic<float> measured_frames_per_second{ 0.0f };
 	std::atomic<size_t> static_triangle_total{ 0 };

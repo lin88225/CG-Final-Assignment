@@ -243,6 +243,18 @@ void CpuRayTracer::resize(int new_image_width, int new_image_height)
 	pending_restart = true;
 }
 
+void CpuRayTracer::forget_everything()
+{
+	{
+		std::lock_guard<std::mutex> snapshot_lock(snapshot_mutex);
+		pending_snapshot.reset();
+		pending_restart = true;
+	}
+	forget_count++;
+	std::lock_guard<std::mutex> output_lock(output_mutex);
+	has_unread_image = false;
+}
+
 void CpuRayTracer::submit_snapshot(std::shared_ptr<TracerSceneSnapshot> scene_snapshot, bool restart_accumulation)
 {
 	{
@@ -633,6 +645,13 @@ void CpuRayTracer::tracer_loop()
 			// Sleep until there is something to trace
 			snapshot_ready_signal.wait(snapshot_lock, [&] { return !keep_running || pending_snapshot || active_snapshot; });
 			if (!keep_running) break;
+			if (forget_count != handled_forget_count) {
+				handled_forget_count = forget_count;
+				active_snapshot.reset();
+				history_valid = false;
+				accumulated_sample_count = 0;
+				std::fill(pixel_sample_counts.begin(), pixel_sample_counts.end(), static_cast<uint16_t>(0));
+			}
 			if (pending_snapshot) {
 				active_snapshot = std::move(pending_snapshot);
 				pending_snapshot.reset();
@@ -694,6 +713,8 @@ void CpuRayTracer::tracer_loop()
 
 		{
 			std::lock_guard<std::mutex> output_lock(output_mutex);
+			// World changed while this frame was running, its picture belongs to old world
+			if (forget_count != handled_forget_count) continue;
 			if (denoise_enabled) {
 				denoise_into(finished_pixels);
 			} else {

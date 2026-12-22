@@ -124,7 +124,6 @@ struct ApplicationState {
 	float controls_card_appear = 0.0f;
 	ControlsCardContent controls_card_content = build_controls_card_content();
 	bool tracing_enabled = true;
-	bool trace_full_resolution = false;
 	float trace_blend_strength = 1.0f;
 	bool save_screenshot_requested = false;
 	int benchmark_exit_code = 0;
@@ -303,6 +302,7 @@ void enter_world(int world_index)
 	application.follow_camera.snap_behind(application.player_position, application.player_yaw);
 
 	rebuild_tracer_materials();
+	application.ray_tracer.forget_everything();
 	application.gather_centre = glm::vec3(1e9f);
 	application.tracer_waiting_for_snapshot = true;
 	// Traced picture of last world must not blend into this one
@@ -1367,20 +1367,6 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 		application.tracer_waiting_for_snapshot = true;
 		application.last_submitted_view_projection = glm::mat4(0.0f);
 		break;
-	case GLFW_KEY_G: {
-		application.trace_full_resolution = !application.trace_full_resolution;
-		int divisor = application.trace_full_resolution ? 1 : 2;
-		application.ray_tracer.resize(internal_width / divisor, internal_height / divisor);
-		application.traced_samples_per_pixel = 0;
-		break;
-	}
-	case GLFW_KEY_Y:
-		// Cycle 100, 50, 0 percent so blend can be shown in a demo
-		application.trace_blend_strength = application.trace_blend_strength > 0.75f ? 0.5f : (application.trace_blend_strength > 0.25f ? 0.0f : 1.0f);
-		break;
-	case GLFW_KEY_J: application.ray_tracer.set_denoise_enabled(!application.ray_tracer.is_denoise_enabled()); break;
-	case GLFW_KEY_O: application.render_toggles.ambient_occlusion_enabled = !application.render_toggles.ambient_occlusion_enabled; break;
-	case GLFW_KEY_B: application.render_toggles.bloom_enabled = !application.render_toggles.bloom_enabled; break;
 	case GLFW_KEY_E:
 	case GLFW_KEY_ENTER:
 	case GLFW_KEY_SPACE:
@@ -1389,7 +1375,6 @@ void key_callback(GLFWwindow *window, int key, int, int action, int)
 	case GLFW_KEY_M:
 		application.footstep_player.set_muted(!application.footstep_player.muted());
 		break;
-	case GLFW_KEY_V: application.render_toggles.debug_view = (application.render_toggles.debug_view + 1) % 4; break;
 	case GLFW_KEY_N:
 		if (application.transition_phase == TransitionPhase::none && !is_back_home()) {
 			application.transition_phase = TransitionPhase::fading_out;
