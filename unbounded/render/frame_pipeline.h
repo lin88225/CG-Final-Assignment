@@ -30,6 +30,8 @@ struct FrameInputs {
 	const TextureLibrary *textures = nullptr;
 	const SkinnedCharacter *character = nullptr;
 	glm::mat4 character_model_matrix = glm::mat4(1.0f);
+	// Plane where she is cut away while she walks into a doorway, zero means no cut
+	glm::vec4 character_clip_plane = glm::vec4(0.0f);
 	std::vector<const DoorPortal *> doors;
 	TrailStyle trail_style = TrailStyle::footprints;
 	glm::mat4 view_matrix;

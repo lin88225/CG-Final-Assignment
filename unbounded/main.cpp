@@ -342,10 +342,13 @@ glm::vec2 water_world_offset()
 	return glm::vec2(wrap_into_period(absolute_origin.x), wrap_into_period(absolute_origin.y));
 }
 
-// She vanishes the moment she steps through an open door, so no part of her shows inside the doorway
-bool character_is_hidden()
+// Plane of the exit door while she is walking into its opening, so her body is cut away at the doorway and she seems to step into the dark
+// Zero when she is not near an open door
+glm::vec4 character_clip_plane()
 {
-	return application.transition_phase == TransitionPhase::fading_out;
+	const DoorPortal &door = application.exit_door;
+	bool near_open_door = door.is_visible() && door.is_open() && door.distance_to(application.player_position) < 2.5f;
+	return near_open_door ? door.doorway_plane() : glm::vec4(0.0f);
 }
 
 glm::mat4 character_model_matrix()
@@ -415,7 +418,9 @@ void update_player(float delta_seconds)
 
 	// House walls stop player except in open doorway
 	const WorldDefinition &world = current_world();
-	bool walking_through_door = !world.is_infinite && application.exit_door.is_open() && application.exit_door.player_inside_opening(proposed_position);
+	// Once she has stepped through, the walk carries on until the fade ends, so the room walls never pull her back
+	bool walking_through_door = !world.is_infinite && (application.transition_phase == TransitionPhase::fading_out
+		|| (application.exit_door.is_open() && application.exit_door.player_inside_opening(proposed_position)));
 	if (!walking_through_door) {
 		proposed_position = application.world_streamer.clamp_to_walkable_area(proposed_position);
 	}
@@ -626,7 +631,18 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 
 	// Dynamic geometry: character, doors and rolling objects
 	uint32_t character_material_base = static_cast<uint32_t>(application.prop_catalogue.size() + 1);
-	if (!character_is_hidden()) application.player_character.append_tracer_triangles(character_model_matrix(), character_material_base, scene_snapshot->dynamic_triangles);
+	size_t character_triangles_start = scene_snapshot->dynamic_triangles.size();
+	application.player_character.append_tracer_triangles(character_model_matrix(), character_material_base, scene_snapshot->dynamic_triangles);
+	// Same cut as the raster picture, triangles whose centre is behind the doorway plane are left out
+	glm::vec4 traced_clip_plane = character_clip_plane();
+	if (glm::dot(glm::vec3(traced_clip_plane), glm::vec3(traced_clip_plane)) > 0.25f) {
+		auto &traced_triangles = scene_snapshot->dynamic_triangles;
+		auto first_cut = std::remove_if(traced_triangles.begin() + character_triangles_start, traced_triangles.end(), [&](const TracerTriangle &triangle) {
+			glm::vec3 centre = triangle.vertex_a + (triangle.edge_ab + triangle.edge_ac) * (1.0f / 3.0f);
+			return glm::dot(glm::vec3(traced_clip_plane), centre) + traced_clip_plane.w < 0.0f;
+		});
+		traced_triangles.erase(first_cut, traced_triangles.end());
+	}
 	application.world_streamer.append_drifting_tracer_triangles(scene_snapshot->dynamic_triangles);
 	// Weather from same formula as particles.vert, as small quads facing camera, so reflections show falling snow and petals
 	const WorldDefinition &weather_world = current_world();
@@ -1244,7 +1260,8 @@ int main(int argument_count, char **argument_values)
 		frame_inputs.streamer = &application.world_streamer;
 		frame_inputs.catalogue = &application.prop_catalogue;
 		frame_inputs.textures = &application.texture_library;
-		frame_inputs.character = character_is_hidden() ? nullptr : &application.player_character;
+		frame_inputs.character = &application.player_character;
+		frame_inputs.character_clip_plane = character_clip_plane();
 		frame_inputs.character_model_matrix = character_model_matrix();
 		frame_inputs.doors = { &application.exit_door, &application.entry_door };
 		frame_inputs.trail_style = application.trace_trail.style;

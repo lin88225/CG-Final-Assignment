@@ -73,7 +73,9 @@ glm::vec3 DoorPortal::block_movement(glm::vec3 previous_position, glm::vec3 prop
 	// Fast step can jump over box, so crossing within width counts too
 	if (!inside_box && !(crosses_plane && std::fabs(proposed_local.x) < blocked_half_width)) return proposed_position;
 	bool front_entry = is_open() && open_amount > 0.6f && previous_local.z > 0.0f && std::fabs(proposed_local.x) < door_half_width;
-	if (front_entry) return proposed_position;
+	// Already inside the doorway slab means she came in from the front, so she walks on through and is never shoved sideways
+	bool already_in_doorway = is_open() && open_amount > 0.6f && std::fabs(previous_local.z) < blocked_half_depth && std::fabs(proposed_local.x) < door_half_width;
+	if (front_entry || already_in_doorway) return proposed_position;
 	if (std::fabs(previous_local.z) >= blocked_half_depth) {
 		proposed_local.z = previous_local.z > 0.0f ? blocked_half_depth : -blocked_half_depth;
 	} else {

@@ -340,6 +340,8 @@ void test_door_crossing()
 	check(into_shut_door.z > 0.0f, "shut door stops her");
 	glm::vec3 into_open_door = fast_door.block_movement(glm::vec3(0.0f, 0.0f, 0.3f), glm::vec3(0.0f, 0.0f, 0.1f));
 	check(std::fabs(into_open_door.z - 0.1f) < 1e-4f, "open door lets her in from front");
+	glm::vec3 inside_doorway = fast_door.block_movement(glm::vec3(0.0f, 0.0f, -0.05f), glm::vec3(0.0f, 0.0f, -0.15f));
+	check(std::fabs(inside_doorway.z + 0.15f) < 1e-4f && std::fabs(inside_doorway.x) < 1e-4f, "once in the doorway she walks on and is not shoved aside");
 }
 
 void test_trace_trail()

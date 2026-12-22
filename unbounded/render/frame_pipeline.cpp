@@ -527,6 +527,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		set_uniform(scene_program->program_id, "prop_fade_start", world.prop_fade_start);
 		set_uniform(scene_program->program_id, "prop_fade_end", world.prop_fade_end);
 		set_uniform(scene_program->program_id, "character_mask_value", scene_program == &skinned_scene_program ? 1.0f : 0.0f);
+		glUniform4fv(glGetUniformLocation(scene_program->program_id, "character_clip_plane"), 1, glm::value_ptr(frame_inputs.character_clip_plane));
 		set_sky_uniforms(scene_program->program_id, world, frame_inputs.time_seconds);
 		set_uniform(scene_program->program_id, "water_world_offset", frame_inputs.water_world_offset);
 		int wake_count = static_cast<int>(std::min<size_t>(frame_inputs.water_wake_sources.size(), 24));

@@ -34,6 +34,8 @@ uniform float water_surface_strength;
 uniform float prop_fade_start;
 uniform float prop_fade_end;
 uniform float character_mask_value;
+// Her parts behind this plane are cut away as she steps into a doorway, zero length means off
+uniform vec4 character_clip_plane;
 
 #include "sky_common.glsl"
 
@@ -75,6 +77,7 @@ float sample_shadow(vec3 surface_normal, float light_facing)
 
 void main()
 {
+	if (character_mask_value > 0.5 && dot(character_clip_plane.xyz, character_clip_plane.xyz) > 0.25 && dot(character_clip_plane.xyz, world_position) + character_clip_plane.w < 0.0) discard;
 	// Ordered dither fade, props dissolve in at distance with no fog to hide them
 	if (prop_fade_end > 0.0) {
 		float fade_amount = clamp((length(world_position - camera_position) - prop_fade_start) / (prop_fade_end - prop_fade_start), 0.0, 1.0);
