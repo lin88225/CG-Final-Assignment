@@ -581,13 +581,13 @@ float update_transition(float delta_seconds)
 }
 
 // Newest footsteps in flower field, empty elsewhere
-std::vector<glm::vec3> current_bend_marks()
+std::vector<glm::vec2> current_bend_marks()
 {
-	std::vector<glm::vec3> bend_marks;
+	std::vector<glm::vec2> bend_marks;
 	if (application.trace_trail.trail_style() != TrailStyle::crushed_path) return bend_marks;
 	std::vector<glm::vec4> marks = application.trace_trail.marks_for_tracer();
 	size_t first_index = marks.size() > maximum_bend_mark_count ? marks.size() - maximum_bend_mark_count : 0;
-	for (size_t mark_index = first_index; mark_index < marks.size(); ++mark_index) bend_marks.emplace_back(marks[mark_index].x, marks[mark_index].y, glm::smoothstep(0.0f, bend_press_seconds, marks[mark_index].w));
+	for (size_t mark_index = first_index; mark_index < marks.size(); ++mark_index) bend_marks.emplace_back(marks[mark_index].x, marks[mark_index].y);
 	return bend_marks;
 }
 
