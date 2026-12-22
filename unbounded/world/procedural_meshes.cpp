@@ -1203,11 +1203,34 @@ MeshData build_house_furniture()
 	add_box(furniture_mesh, glm::vec3(1.43f, 0.55f, -0.5f), glm::vec3(0.46f, 0.04f, 0.55f), glm::vec3(0.62f, 0.68f, 0.78f), 1.0f);
 	add_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.08f), glm::vec3(0.46f, 0.05f, 0.07f), glm::vec3(0.96f, 0.95f, 0.98f), 1.0f);
 	add_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.6f), glm::vec3(0.32f, 0.08f, 0.17f), glm::vec3(0.98f, 0.97f, 0.96f), 1.0f);
+	// Plush rabbit sitting up facing room, with belly, snout, nose, eyes, cheeks, inner ears, paws, feet and tail
 	glm::vec3 plush_colour(0.93f, 0.88f, 0.8f);
-	add_prism(furniture_mesh, glm::vec3(1.15f, 0.6f, -1.4f), 8, 0.08f, 0.065f, 0.12f, plush_colour, 1.0f);
-	add_prism(furniture_mesh, glm::vec3(1.15f, 0.72f, -1.4f), 8, 0.07f, 0.055f, 0.09f, plush_colour, 1.0f);
-	add_oriented_prism(furniture_mesh, glm::vec3(1.12f, 0.8f, -1.41f), glm::vec3(1.09f, 0.94f, -1.43f), 5, 0.016f, 0.011f, plush_colour, 1.0f);
-	add_oriented_prism(furniture_mesh, glm::vec3(1.18f, 0.8f, -1.41f), glm::vec3(1.21f, 0.94f, -1.43f), 5, 0.016f, 0.011f, plush_colour, 1.0f);
+	glm::vec3 plush_light(0.99f, 0.96f, 0.92f);
+	glm::vec3 plush_pink(0.9f, 0.62f, 0.66f);
+	glm::vec3 plush_dark(0.16f, 0.12f, 0.12f);
+	const glm::vec3 plush_base(1.15f, 0.6f, -1.4f);
+	add_prism(furniture_mesh, plush_base, 10, 0.085f, 0.07f, 0.13f, plush_colour, 1.0f);
+	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.065f, 0.055f), plush_base + glm::vec3(0.0f, 0.065f, 0.075f), 8, 0.05f, 0.045f, plush_light, 1.0f);
+	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.13f, 0.0f), 10, 0.082f, 0.068f, 0.095f, plush_colour, 1.0f);
+	for (float side_sign : { -1.0f, 1.0f }) {
+		// Arm resting down the front of body, ending in a paw
+		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.075f, 0.115f, 0.015f), plush_base + glm::vec3(side_sign * 0.082f, 0.045f, 0.065f), 7, 0.024f, 0.02f, plush_colour, 1.0f);
+		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.082f, 0.05f, 0.065f), plush_base + glm::vec3(side_sign * 0.082f, 0.04f, 0.075f), 6, 0.02f, 0.016f, plush_light, 1.0f);
+		// Foot, a flat pad pointing forward
+		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.05f, 0.022f, 0.04f), plush_base + glm::vec3(side_sign * 0.052f, 0.02f, 0.105f), 7, 0.03f, 0.026f, plush_colour, 1.0f);
+		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.052f, 0.02f, 0.103f), plush_base + glm::vec3(side_sign * 0.052f, 0.02f, 0.108f), 6, 0.018f, 0.016f, plush_pink, 1.0f);
+		// Eye bead, cheek and long ear with pink inside
+		add_box(furniture_mesh, plush_base + glm::vec3(side_sign * 0.03f, 0.2f, 0.07f), glm::vec3(0.007f, 0.01f, 0.004f), plush_dark, 1.0f);
+		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.052f, 0.172f, 0.058f), plush_base + glm::vec3(side_sign * 0.052f, 0.172f, 0.064f), 6, 0.016f, 0.014f, glm::mix(plush_colour, plush_pink, 0.5f), 1.0f);
+		float ear_lean = side_sign > 0.0f ? 0.035f : 0.075f;
+		glm::vec3 ear_base = plush_base + glm::vec3(side_sign * 0.035f, 0.215f, -0.005f);
+		glm::vec3 ear_tip = plush_base + glm::vec3(side_sign * (0.04f + ear_lean), 0.35f, -0.025f);
+		add_oriented_prism(furniture_mesh, ear_base, ear_tip, 6, 0.027f, 0.015f, plush_colour, 1.0f);
+		add_oriented_prism(furniture_mesh, ear_base + glm::vec3(0.0f, 0.005f, 0.012f), ear_tip + glm::vec3(0.0f, -0.012f, 0.008f), 5, 0.015f, 0.008f, plush_pink, 1.0f);
+	}
+	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.18f, 0.055f), plush_base + glm::vec3(0.0f, 0.175f, 0.1f), 8, 0.032f, 0.024f, plush_light, 1.0f);
+	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.19f, 0.098f), plush_base + glm::vec3(0.0f, 0.19f, 0.106f), 6, 0.012f, 0.01f, plush_pink, 1.0f);
+	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.03f, -0.088f), 8, 0.032f, 0.026f, 0.05f, plush_light, 1.0f);
 	for (float slipper_x : { 0.72f, 0.84f }) {
 		add_box(furniture_mesh, glm::vec3(slipper_x, 0.03f, 0.25f), glm::vec3(0.045f, 0.03f, 0.11f), glm::vec3(0.85f, 0.7f, 0.72f), 1.0f);
 	}
