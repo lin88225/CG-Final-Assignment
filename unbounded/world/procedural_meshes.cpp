@@ -1306,10 +1306,18 @@ MeshData build_house_furniture()
 	for (float shelf_height : { 0.04f, 0.5f, 1.08f }) {
 		add_box(furniture_mesh, glm::vec3(0.0f, shelf_height, 1.78f), glm::vec3(0.48f, 0.02f, 0.11f), wood_colour, 1.0f);
 		if (shelf_height > 1.0f) continue;
-		for (float book_x = -0.44f; book_x < 0.42f; book_x += book_random.next_range(0.06f, 0.1f)) {
+		// Same packed books as above desk, side by side with a pale band on each spine
+		for (float book_edge = -0.46f; book_edge < 0.42f;) {
+			float book_width = book_random.next_range(0.04f, 0.065f);
 			float book_height = book_random.next_range(0.2f, 0.34f);
+			float book_centre = book_edge + book_width * 0.5f;
 			glm::vec3 book_colour = glm::mix(glm::vec3(0.45f, 0.4f, 0.38f), glm::vec3(book_random.next_range(0.5f, 0.95f), book_random.next_range(0.4f, 0.8f), book_random.next_range(0.4f, 0.85f)), 0.6f);
-			add_box(furniture_mesh, glm::vec3(book_x, shelf_height + 0.02f + book_height * 0.5f, 1.76f), glm::vec3(0.025f, book_height * 0.5f, 0.08f), book_colour, 1.0f);
+			glm::vec3 band_colour = glm::mix(book_colour, glm::vec3(0.95f, 0.9f, 0.8f), 0.6f);
+			float book_base = shelf_height + 0.02f;
+			add_box(furniture_mesh, glm::vec3(book_centre, book_base + book_height * 0.5f, 1.76f), glm::vec3(book_width * 0.5f, book_height * 0.5f, 0.08f), book_colour, 1.0f);
+			add_box(furniture_mesh, glm::vec3(book_centre, book_base + book_height * 0.82f, 1.679f), glm::vec3(book_width * 0.5f, 0.012f, 0.0015f), band_colour, 1.0f);
+			add_box(furniture_mesh, glm::vec3(book_centre, book_base + book_height * 0.2f, 1.679f), glm::vec3(book_width * 0.5f, 0.006f, 0.0015f), band_colour, 1.0f);
+			book_edge += book_width;
 		}
 	}
 	add_prism(furniture_mesh, glm::vec3(0.0f, 1.1f, 1.78f), 8, 0.05f, 0.06f, 0.1f, glm::vec3(0.6f, 0.7f, 0.75f), 1.0f);
