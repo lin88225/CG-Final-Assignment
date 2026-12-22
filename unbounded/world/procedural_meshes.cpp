@@ -1168,7 +1168,25 @@ MeshData build_house_furniture()
 	add_prism(furniture_mesh, glm::vec3(-1.1f, 1.6f, -1.8f), 6, 0.06f, 0.0f, 0.1f, glm::vec3(0.4f, 0.6f, 0.4f), 1.0f);
 	add_box(furniture_mesh, glm::vec3(-1.55f, 1.95f, -1.895f), glm::vec3(0.22f, 0.28f, 0.004f), glm::vec3(0.86f, 0.8f, 0.68f), 1.0f);
 	add_oriented_prism(furniture_mesh, glm::vec3(-1.55f, 2.03f, -1.89f), glm::vec3(-1.55f, 2.03f, -1.886f), 12, 0.11f, 0.11f, glm::vec3(0.92f, 0.55f, 0.45f), 1.0f);
-	add_box(furniture_mesh, glm::vec3(-1.55f, 1.8f, -1.888f), glm::vec3(0.16f, 0.05f, 0.002f), glm::vec3(0.55f, 0.65f, 0.6f), 1.0f);
+	// Poster detail, each layer sits a hair in front of one under it. Dark frame, night sky, stars, mountains and title lines
+	for (float frame_side : { -1.0f, 1.0f }) {
+		add_box(furniture_mesh, glm::vec3(-1.55f, 1.95f + frame_side * 0.29f, -1.8935f), glm::vec3(0.24f, 0.01f, 0.0065f), dark_wood_colour, 1.0f);
+		add_box(furniture_mesh, glm::vec3(-1.55f + frame_side * 0.23f, 1.95f, -1.8935f), glm::vec3(0.01f, 0.28f, 0.0065f), dark_wood_colour, 1.0f);
+	}
+	add_box(furniture_mesh, glm::vec3(-1.55f, 2.0f, -1.8905f), glm::vec3(0.18f, 0.21f, 0.0008f), glm::vec3(0.2f, 0.25f, 0.42f), 1.0f);
+	SeededRandom star_random(77U);
+	for (int star_index = 0; star_index < 14; ++star_index) {
+		glm::vec2 star_position(-1.55f + star_random.next_range(-0.16f, 0.16f), 2.0f + star_random.next_range(-0.1f, 0.19f));
+		float distance_to_moon = glm::length(star_position - glm::vec2(-1.55f, 2.03f));
+		if (distance_to_moon < 0.14f) continue;
+		float star_size = star_random.next_range(0.003f, 0.006f);
+		add_box(furniture_mesh, glm::vec3(star_position.x, star_position.y, -1.8875f), glm::vec3(star_size, star_size, 0.0005f), glm::vec3(0.98f, 0.94f, 0.7f), 1.0f);
+	}
+	add_double_sided_triangle(furniture_mesh, glm::vec3(-1.73f, 1.79f, -1.8855f), glm::vec3(-1.57f, 1.95f, -1.8855f), glm::vec3(-1.4f, 1.79f, -1.8855f), glm::vec3(0.16f, 0.22f, 0.32f));
+	add_double_sided_triangle(furniture_mesh, glm::vec3(-1.62f, 1.79f, -1.8845f), glm::vec3(-1.46f, 1.99f, -1.8845f), glm::vec3(-1.37f, 1.79f, -1.8845f), glm::vec3(0.12f, 0.17f, 0.26f));
+	add_double_sided_triangle(furniture_mesh, glm::vec3(-1.73f, 1.79f, -1.8835f), glm::vec3(-1.69f, 1.85f, -1.8835f), glm::vec3(-1.63f, 1.79f, -1.8835f), glm::vec3(0.08f, 0.12f, 0.2f));
+	add_box(furniture_mesh, glm::vec3(-1.55f, 1.745f, -1.8895f), glm::vec3(0.11f, 0.01f, 0.0006f), glm::vec3(0.25f, 0.22f, 0.3f), 1.0f);
+	add_box(furniture_mesh, glm::vec3(-1.55f, 1.712f, -1.8895f), glm::vec3(0.07f, 0.005f, 0.0006f), glm::vec3(0.45f, 0.4f, 0.45f), 1.0f);
 	add_box(furniture_mesh, glm::vec3(-1.05f, 1.9f, -1.89f), glm::vec3(0.14f, 0.18f, 0.012f), dark_wood_colour, 1.0f);
 	add_box(furniture_mesh, glm::vec3(-1.05f, 1.9f, -1.876f), glm::vec3(0.11f, 0.14f, 0.004f), glm::vec3(0.75f, 0.82f, 0.88f), 1.0f);
 
