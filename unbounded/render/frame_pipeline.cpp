@@ -668,16 +668,7 @@ void FramePipeline::render(const FrameInputs &frame_inputs, int window_width, in
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		glUseProgram(traced_blend_program);
 		bind_texture_unit(traced_blend_program, "traced_texture", 0, frame_inputs.traced_texture);
-		bind_texture_unit(traced_blend_program, "scene_depth_texture", 1, scene_depth_texture);
-		bind_texture_unit(traced_blend_program, "traced_distance_texture", 2, frame_inputs.traced_distance_texture ? frame_inputs.traced_distance_texture : scene_depth_texture);
 		set_uniform(traced_blend_program, "blend_weight", frame_inputs.traced_blend_weight);
-		bool warp_ready = frame_inputs.traced_warp_enabled && frame_inputs.traced_distance_texture != 0;
-		set_uniform(traced_blend_program, "warp_enabled", warp_ready ? 1.0f : 0.0f);
-		set_uniform(traced_blend_program, "inverse_view_projection", glm::inverse(frame_inputs.projection_matrix * frame_inputs.view_matrix));
-		set_uniform(traced_blend_program, "camera_position", frame_inputs.camera_position);
-		set_uniform(traced_blend_program, "traced_view_projection", frame_inputs.traced_view_projection);
-		set_uniform(traced_blend_program, "traced_camera_position", frame_inputs.traced_camera_position);
-		set_uniform(traced_blend_program, "traced_size", glm::vec2(frame_inputs.traced_size));
 		draw_fullscreen();
 		glDisable(GL_BLEND);
 	}

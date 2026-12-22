@@ -133,8 +133,6 @@ struct ApplicationState {
 	ControlsCardContent controls_card_content = build_controls_card_content();
 	bool tracing_enabled = true;
 	float trace_blend_strength = 1.0f;
-	// Share of full blend kept while walking or turning, the warp keeps it lined up with raster picture
-	float moving_blend_share = 0.55f;
 	bool save_screenshot_requested = false;
 	int benchmark_exit_code = 0;
 
@@ -151,13 +149,6 @@ struct ApplicationState {
 	// Ray tracer bridge
 	GLuint traced_texture = 0;
 	int traced_texture_width = 0, traced_texture_height = 0;
-	// Camera and first hit distances of the traced picture on screen, so it can be warped to the live camera
-	GLuint traced_distance_texture = 0;
-	std::vector<float> traced_distances;
-	glm::mat4 traced_view_projection = glm::mat4(1.0f);
-	glm::vec3 traced_camera_position = glm::vec3(0.0f);
-	// Pictures still to arrive before warping is trusted again, set when local coordinates jump
-	int traced_pictures_to_skip = 2;
 	int traced_samples_per_pixel = 0;
 	std::vector<glm::vec3> traced_pixels;
 	std::shared_ptr<const std::vector<TracerTriangle>> gathered_static_triangles;
@@ -329,7 +320,6 @@ void enter_world(int world_index)
 	application.traced_samples_per_pixel = 0;
 	application.traced_texture_width = 0;
 	application.traced_texture_height = 0;
-	application.traced_pictures_to_skip = 2;
 	application.smoothed_blend_weight = 0.0f;
 	// Sequence has looped once visits outnumber worlds
 	application.dialogue_director.on_enter_world(world.world_name, application.world_visit_count > application.world_sequence.size());
@@ -352,10 +342,6 @@ void apply_origin_shift(glm::vec3 origin_shift)
 	application.exit_door.apply_origin_shift(origin_shift);
 	application.entry_door.apply_origin_shift(origin_shift);
 	application.gather_centre += origin_shift;
-	// Traced picture stays valid if its camera moves with the world, picture still being traced does not
-	application.traced_view_projection *= glm::translate(glm::mat4(1.0f), -origin_shift);
-	application.traced_camera_position += origin_shift;
-	application.traced_pictures_to_skip = 2;
 }
 
 // Local origin in absolute ground coordinates, wrapped into one water pattern period
@@ -614,10 +600,7 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 	// Collect finished image first, a new snapshot goes out only once tracer is free
 	int finished_samples = 0;
 	int trace_width = 0, trace_height = 0;
-	glm::mat4 finished_view_projection;
-	glm::vec3 finished_camera_position;
-	if (application.ray_tracer.take_finished_image(application.traced_pixels, finished_samples, trace_width, trace_height,
-			&application.traced_distances, &finished_view_projection, &finished_camera_position)) {
+	if (application.ray_tracer.take_finished_image(application.traced_pixels, finished_samples, trace_width, trace_height)) {
 		if (application.traced_pixels.size() == static_cast<size_t>(trace_width) * trace_height) {
 			glBindTexture(GL_TEXTURE_2D, application.traced_texture);
 			if (trace_width != application.traced_texture_width || trace_height != application.traced_texture_height) {
@@ -628,13 +611,6 @@ void feed_ray_tracer(const glm::mat4 &view_matrix, const glm::mat4 &projection_m
 				glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, trace_width, trace_height, GL_RGB, GL_FLOAT, application.traced_pixels.data());
 			}
 			application.traced_samples_per_pixel = finished_samples;
-			if (application.traced_distances.size() == application.traced_pixels.size()) {
-				glBindTexture(GL_TEXTURE_2D, application.traced_distance_texture);
-				glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, trace_width, trace_height, 0, GL_RED, GL_FLOAT, application.traced_distances.data());
-				application.traced_view_projection = finished_view_projection;
-				application.traced_camera_position = finished_camera_position;
-				if (application.traced_pictures_to_skip > 0) application.traced_pictures_to_skip--;
-			}
 		}
 		application.tracer_waiting_for_snapshot = true;
 	}
@@ -1220,12 +1196,6 @@ int main(int argument_count, char **argument_values)
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glGenTextures(1, &application.traced_distance_texture);
-	glBindTexture(GL_TEXTURE_2D, application.traced_distance_texture);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	application.ray_tracer.start(internal_width / 2, internal_height / 2);
 
 	enter_world(0);
@@ -1338,23 +1308,9 @@ int main(int argument_count, char **argument_values)
 		// Dim bedroom stays grainy longest, raster picture keeps more say there
 		float world_blend_share = current_world().is_infinite ? 1.0f : 0.5f;
 		float target_blend_weight = application.trace_blend_strength * converged_amount * (application.capture_mode ? 1.0f : world_blend_share);
-		// Traced picture is older than the raster one while the camera moves, so each pixel looks up where its surface sat in it
-		// Stays off when the camera has not moved since the picture, so a resting view blends exactly as before
-		glm::mat4 live_view_projection = projection_matrix * view_matrix;
-		float camera_gap = 0.0f;
-		for (int column_index = 0; column_index < 4; ++column_index) {
-			glm::vec4 column_difference = live_view_projection[column_index] - application.traced_view_projection[column_index];
-			camera_gap += glm::dot(column_difference, column_difference);
-		}
-		bool warp_possible = application.traced_pictures_to_skip == 0 && application.traced_texture_width > 0;
-		frame_inputs.traced_distance_texture = application.traced_distance_texture;
-		frame_inputs.traced_view_projection = application.traced_view_projection;
-		frame_inputs.traced_camera_position = application.traced_camera_position;
-		frame_inputs.traced_size = glm::ivec2(application.traced_texture_width, application.traced_texture_height);
-		frame_inputs.traced_warp_enabled = warp_possible && camera_gap > 1e-8f;
-		// Moving pictures hold fewer samples and show some grain, so they get a lower share than a resting one
+		// Traced image is grainy while anything moves, so it only shows once she stands still and camera rests
 		bool view_is_moving = !application.capture_mode && (application.walk_blend > 0.05f || application.seconds_since_orbit_input < 0.4f);
-		if (view_is_moving) target_blend_weight = warp_possible ? application.trace_blend_strength * application.moving_blend_share * world_blend_share : 0.0f;
+		if (view_is_moving) target_blend_weight = 0.0f;
 		application.smoothed_blend_weight += (target_blend_weight - application.smoothed_blend_weight) * std::min(1.0f, delta_seconds * 4.0f);
 		frame_inputs.traced_blend_weight = application.tracing_enabled ? application.smoothed_blend_weight : 0.0f;
 		frame_inputs.fade_colour = glm::vec3(0.0f);
@@ -1421,7 +1377,6 @@ int main(int argument_count, char **argument_values)
 	application.dialogue_bubble.release();
 	application.footstep_player.release();
 	glDeleteTextures(1, &application.traced_texture);
-	glDeleteTextures(1, &application.traced_distance_texture);
 	glfwTerminate();
 	return application.benchmark_exit_code;
 }

@@ -48,12 +48,6 @@ struct FrameInputs {
 	std::vector<glm::vec2> bend_marks;
 	float time_seconds = 0.0f;
 	GLuint traced_texture = 0;
-	// Distance per traced pixel and the camera that traced it, used to warp the traced picture onto this frame while the camera moves
-	GLuint traced_distance_texture = 0;
-	glm::mat4 traced_view_projection = glm::mat4(1.0f);
-	glm::vec3 traced_camera_position = glm::vec3(0.0f);
-	glm::ivec2 traced_size = glm::ivec2(1);
-	bool traced_warp_enabled = false;
 	float traced_blend_weight = 0.0f;
 	glm::vec3 fade_colour = glm::vec3(1.0f);
 	float fade_amount = 0.0f;
