@@ -26,12 +26,6 @@ inline ControlsCardContent build_controls_card_content()
 	card_content.right_column_rows = {
 		"F: frame rate",
 		"T: ray tracing",
-		"G: trace resolution",
-		"Y: trace blend",
-		"J: denoise",
-		"O: SSAO",
-		"B: bloom",
-		"V: debug view",
 		"M: mute steps",
 		"N: next world",
 		"F12: screenshot",
