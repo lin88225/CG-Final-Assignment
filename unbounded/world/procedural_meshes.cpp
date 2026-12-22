@@ -1126,12 +1126,29 @@ MeshData build_house_furniture()
 		add_box(furniture_mesh, glm::vec3(speaker_x, 0.86f, -1.7f), glm::vec3(0.05f, 0.095f, 0.06f), computer_beige, 1.0f);
 		add_oriented_prism(furniture_mesh, glm::vec3(speaker_x, 0.84f, -1.64f), glm::vec3(speaker_x, 0.84f, -1.637f), 8, 0.032f, 0.032f, slot_dark, 1.0f);
 	}
-	// Floppy disks and a mug of tea
-	for (int disk_index = 0; disk_index < 3; ++disk_index) {
-		glm::vec3 disk_colour = disk_index == 0 ? glm::vec3(0.25f, 0.28f, 0.35f) : (disk_index == 1 ? glm::vec3(0.75f, 0.35f, 0.35f) : glm::vec3(0.3f, 0.3f, 0.3f));
-		add_box(furniture_mesh, glm::vec3(-1.74f, 0.77f + disk_index * 0.006f, -1.45f + disk_index * 0.01f), glm::vec3(0.045f, 0.003f, 0.045f), disk_colour, 1.0f);
+	// Mug of tea, slightly wider at top, with rim, tea, stripe, base ring and handle
+	const glm::vec3 mug_centre(-0.82f, 0.765f, -1.42f);
+	const glm::vec3 mug_colour(0.75f, 0.85f, 0.9f);
+	const glm::vec3 mug_stripe_colour(0.35f, 0.45f, 0.65f);
+	add_prism(furniture_mesh, mug_centre, 12, 0.037f, 0.043f, 0.075f, mug_colour, 1.0f);
+	add_prism(furniture_mesh, mug_centre, 12, 0.0385f, 0.0385f, 0.012f, mug_stripe_colour, 1.0f);
+	add_prism(furniture_mesh, mug_centre + glm::vec3(0.0f, 0.058f, 0.0f), 12, 0.0423f, 0.0428f, 0.01f, mug_stripe_colour, 1.0f);
+	add_prism(furniture_mesh, mug_centre + glm::vec3(0.0f, 0.0752f, 0.0f), 12, 0.036f, 0.036f, 0.0006f, glm::vec3(0.4f, 0.24f, 0.12f), 1.0f);
+	for (int lip_index = 0; lip_index < 12; ++lip_index) {
+		float lip_start_angle = full_turn_radians * lip_index / 12.0f;
+		float lip_end_angle = full_turn_radians * (lip_index + 1) / 12.0f;
+		glm::vec3 lip_start = mug_centre + glm::vec3(std::cos(lip_start_angle) * 0.0425f, 0.0762f, std::sin(lip_start_angle) * 0.0425f);
+		glm::vec3 lip_end = mug_centre + glm::vec3(std::cos(lip_end_angle) * 0.0425f, 0.0762f, std::sin(lip_end_angle) * 0.0425f);
+		add_oriented_prism(furniture_mesh, lip_start, lip_end, 4, 0.004f, 0.004f, mug_colour * 1.05f, 1.0f);
 	}
-	add_prism(furniture_mesh, glm::vec3(-0.82f, 0.765f, -1.42f), 8, 0.04f, 0.04f, 0.09f, glm::vec3(0.75f, 0.85f, 0.9f), 1.0f);
+	// Handle as three short bars forming a C on side facing room
+	glm::vec3 handle_top = mug_centre + glm::vec3(0.043f, 0.058f, 0.0f);
+	glm::vec3 handle_outer_top = mug_centre + glm::vec3(0.066f, 0.052f, 0.0f);
+	glm::vec3 handle_outer_bottom = mug_centre + glm::vec3(0.066f, 0.026f, 0.0f);
+	glm::vec3 handle_bottom = mug_centre + glm::vec3(0.04f, 0.02f, 0.0f);
+	add_oriented_prism(furniture_mesh, handle_top, handle_outer_top, 5, 0.006f, 0.006f, mug_colour, 1.0f);
+	add_oriented_prism(furniture_mesh, handle_outer_top, handle_outer_bottom, 5, 0.006f, 0.006f, mug_colour, 1.0f);
+	add_oriented_prism(furniture_mesh, handle_outer_bottom, handle_bottom, 5, 0.006f, 0.006f, mug_colour, 1.0f);
 	// Desk lamp arm, shade is separate emissive mesh
 	add_prism(furniture_mesh, glm::vec3(-0.88f, 0.765f, -1.78f), 8, 0.06f, 0.05f, 0.02f, glm::vec3(0.3f), 1.0f);
 	add_oriented_prism(furniture_mesh, glm::vec3(-0.88f, 0.78f, -1.78f), glm::vec3(-0.9f, 1.12f, -1.74f), 4, 0.01f, 0.01f, glm::vec3(0.3f), 1.0f);
