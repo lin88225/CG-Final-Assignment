@@ -173,15 +173,6 @@ glm::vec3 water_ripple_normal(glm::vec2 local_xz, float view_distance, const Tra
 	return glm::normalize(glm::vec3(-slope.x, 1.0f, -slope.y));
 }
 
-float water_glint(glm::vec2 local_xz, float view_distance, const TracerFrameSettings &frame_settings)
-{
-	glm::vec2 texel_position = glm::floor((local_xz + frame_settings.water_world_offset) * 6.0f);
-	int texel_x = positive_modulo(static_cast<int>(texel_position.x), 1536), texel_y = positive_modulo(static_cast<int>(texel_position.y), 1536);
-	int twinkle_step = static_cast<int>(std::floor(frame_settings.time_seconds * 3.0f));
-	float texel_random = sky_hash_unit(texel_x + twinkle_step * 7919, texel_y + twinkle_step * 104729);
-	return (texel_random >= 0.992f ? 1.0f : 0.0f) * (1.0f - smooth_step_between(3.0f, 16.0f, view_distance));
-}
-
 // Same as sky_radiance in sky_common.glsl, open water worlds show water below horizon
 glm::vec3 sky_radiance(glm::vec3 view_direction, const TracerFrameSettings &frame_settings)
 {
@@ -506,10 +497,6 @@ glm::vec3 CpuRayTracer::trace_path(TracerRay ray, const TracerSceneSnapshot &sce
 		reflected_direction.y = std::fabs(reflected_direction.y);
 		glm::vec3 reflected_colour = trace_path(make_ray(offset_origin, reflected_direction), scene_snapshot, random_state, bounce_depth + 1, nullptr);
 		surface_colour = glm::mix(surface_colour, reflected_colour, frame_settings.water_reflectivity);
-		// Glint only where sun reaches, same as shadow factor in raster
-		if (sun_reaches_surface) {
-			surface_colour += frame_settings.celestial_colour * 0.14f * water_glint(water_xz, view_distance, frame_settings);
-		}
 	} else if (frame_settings.enable_mirror_reflection && material.mirror_reflectivity > 0.0f && bounce_depth < 2) {
 	// Mirror reflection with Schlick Fresnel, recursion capped at two bounces
 		float view_cosine = std::max(0.0f, glm::dot(-ray.direction, surface_normal));

@@ -166,17 +166,6 @@ vec3 water_ripple_normal(vec2 local_xz, float time_seconds, float view_distance)
 	return normalize(vec3(-slope.x, 1.0, -slope.y));
 }
 
-// Single texel glints near camera, a new random set lights up three times a second
-float water_glint(vec2 local_xz, float time_seconds, float view_distance)
-{
-	ivec2 texel_cell = ivec2(floor((local_xz + water_world_offset) * 6.0));
-	// 1536 texels make 256 m, so glints repeat with rest of pattern
-	texel_cell = ivec2(positive_modulo(texel_cell.x, 1536), positive_modulo(texel_cell.y, 1536));
-	int twinkle_step = int(floor(time_seconds * 3.0));
-	float texel_random = sky_hash_unit(texel_cell + ivec2(twinkle_step * 7919, twinkle_step * 104729));
-	return step(0.992, texel_random) * (1.0 - smoothstep(3.0, 16.0, view_distance));
-}
-
 // Colour of water seen along a ray that hits it, lit colour is what a matt surface would show there
 vec3 water_surface_colour(vec3 view_direction, vec3 water_normal, vec3 lit_colour)
 {
