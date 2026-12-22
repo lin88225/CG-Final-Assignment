@@ -269,15 +269,9 @@ void TextureLibrary::create_all_textures()
 		return is_stripe ? glm::vec3(0.58f, 0.52f, 0.54f) : glm::vec3(0.68f, 0.63f, 0.63f);
 	}));
 
-	register_image("rug", paint_image(texture_size, [&](int, int, float coordinate_u, float coordinate_v) {
-		float border_distance = std::min(std::min(coordinate_u, 1.0f - coordinate_u), std::min(coordinate_v, 1.0f - coordinate_v));
-		float diamond = std::fabs(coordinate_u - 0.5f) + std::fabs(coordinate_v - 0.5f);
-		if (border_distance < 0.035f) return glm::vec3(0.7f, 0.64f, 0.56f);
-		if (border_distance < 0.08f) return glm::vec3(0.32f, 0.26f, 0.32f);
-		float ring_value = std::fmod(diamond * 6.0f, 1.0f);
-		if (ring_value < 0.3f) return glm::vec3(0.64f, 0.52f, 0.42f);
-		if (ring_value < 0.36f) return glm::vec3(0.74f, 0.68f, 0.6f);
-		return glm::vec3(0.42f, 0.32f, 0.38f);
+	// One flat colour, same as wallpaper ground
+	register_image("rug", paint_image(texture_size, [&](int, int, float, float) {
+		return glm::vec3(0.68f, 0.63f, 0.63f);
 	}));
 
 	// Three crisp strata tones with thin dark crack lines
