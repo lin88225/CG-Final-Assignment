@@ -653,8 +653,7 @@ void test_world_sequence()
 void test_footstep_sounds()
 {
 	std::vector<FootstepSurface> all_surfaces = { FootstepSurface::wooden_floor, FootstepSurface::sand, FootstepSurface::snow,
-		FootstepSurface::flowers, FootstepSurface::shin_deep_water, FootstepSurface::shallow_water, FootstepSurface::stone };
-	std::vector<float> surface_lengths;
+		FootstepSurface::flowers, FootstepSurface::shin_deep_water, FootstepSurface::stone };
 	for (FootstepSurface surface : all_surfaces) {
 		std::vector<float> samples = synthesise_footstep(surface, 3U);
 		std::string surface_label = "surface " + std::to_string(static_cast<int>(surface));
@@ -671,11 +670,10 @@ void test_footstep_sounds()
 		check(std::fabs(samples.back()) < 1e-3f, surface_label + " fades out at end");
 		check(synthesise_footstep(surface, 3U) == samples, surface_label + " same seed gives same sound");
 		check(synthesise_footstep(surface, 4U) != samples, surface_label + " new seed gives a different step");
-		surface_lengths.push_back(static_cast<float>(samples.size()));
 	}
-	// Wading is longer than walking on top of water, splash and bubbles take time to settle
-	check(surface_lengths[4] > surface_lengths[5], "shin deep water splash lasts longer than shallow one");
+	check(synthesise_footstep(FootstepSurface::silent, 3U).empty(), "silent surface makes no sound");
 	std::vector<WorldDefinition> world_sequence = build_world_sequence();
+	check(world_sequence.back().footstep_surface == FootstepSurface::silent, "mirror world has no footsteps");
 	check(world_sequence[0].footstep_surface == FootstepSurface::wooden_floor && world_sequence[4].footstep_surface == FootstepSurface::shin_deep_water,
 		"house sounds like wood and pool rooms sound like wading");
 }

@@ -172,31 +172,22 @@ void build_stone(std::vector<float> &samples, SeededRandom &random_source)
 	}
 }
 
-// Water: quick splash, then small droplets that chirp upward in pitch like bubbles popping
-void build_water(std::vector<float> &samples, SeededRandom &random_source, bool shin_deep)
+// Wading water: splash whose brightness falls as spray settles, then bubbles rising in pitch
+void build_water(std::vector<float> &samples, SeededRandom &random_source)
 {
-	float length_seconds = shin_deep ? 0.5f : 0.3f;
+	float length_seconds = 0.5f;
 	samples.assign(seconds_to_samples(length_seconds), 0.0f);
-	OnePoleFilter splash_filter, splash_filter_second, rumble_filter;
-	rumble_filter.set_cutoff(250.0f);
-	float splash_decay = shin_deep ? 0.08f : 0.04f;
+	OnePoleFilter splash_filter;
+	float splash_decay = 0.07f;
 	for (int sample_index = 0; sample_index < static_cast<int>(samples.size()); ++sample_index) {
 		float time_seconds = static_cast<float>(sample_index) / footstep_sample_rate;
-		// Splash is bright at impact and darkens as spray settles
-		splash_filter.set_cutoff((shin_deep ? 500.0f : 900.0f) + 4000.0f * std::exp(-time_seconds / 0.05f));
-		splash_filter_second.smoothing = splash_filter.smoothing;
-		float noise = random_source.next_range(-1.0f, 1.0f);
-		// Rough crackle of tiny drops gives splash its spatter
-		float crackle = random_source.next_unit_float() < 0.03f ? 2.0f * noise : 0.0f;
-		float splash = splash_filter_second.low_pass(splash_filter.low_pass(noise + crackle)) * attack_decay_envelope(time_seconds, 0.006f, splash_decay);
-		float push = rumble_filter.low_pass(noise) * attack_decay_envelope(time_seconds, 0.015f, 0.05f);
-		samples[sample_index] = splash + (shin_deep ? 1.5f : 0.6f) * push;
+		splash_filter.set_cutoff(600.0f + 3800.0f * std::exp(-time_seconds / 0.08f));
+		samples[sample_index] = splash_filter.low_pass(random_source.next_range(-1.0f, 1.0f)) * attack_decay_envelope(time_seconds, 0.02f, splash_decay);
 	}
-	int droplet_count = shin_deep ? 5 + static_cast<int>(random_source.next_unit_float() * 4.0f) : 3 + static_cast<int>(random_source.next_unit_float() * 3.0f);
-	for (int droplet_index = 0; droplet_index < droplet_count; ++droplet_index) {
-		float droplet_hertz = shin_deep ? random_source.next_range(400.0f, 1200.0f) : random_source.next_range(900.0f, 2600.0f);
-		float droplet_start = random_source.next_range(0.01f, length_seconds * 0.7f);
-		add_sine_blip(samples, droplet_start, droplet_hertz, droplet_hertz * random_source.next_range(1.5f, 2.1f), random_source.next_range(0.006f, 0.014f), random_source.next_range(0.15f, 0.4f));
+	int bubble_count = 4 + static_cast<int>(random_source.next_unit_float() * 4.0f);
+	for (int bubble_index = 0; bubble_index < bubble_count; ++bubble_index) {
+		float bubble_hertz = random_source.next_range(350.0f, 1100.0f);
+		add_sine_blip(samples, random_source.next_range(0.02f, length_seconds * 0.55f), bubble_hertz, bubble_hertz * 1.8f, random_source.next_range(0.012f, 0.03f), random_source.next_range(0.15f, 0.35f));
 	}
 }
 
@@ -212,8 +203,9 @@ std::vector<float> synthesise_footstep(FootstepSurface surface, uint32_t variati
 	case FootstepSurface::sand: build_sand(samples, random_source); target_peak = 0.4f; break;
 	case FootstepSurface::snow: build_snow(samples, random_source); target_peak = 0.45f; break;
 	case FootstepSurface::flowers: build_flowers(samples, random_source); target_peak = 0.3f; break;
-	case FootstepSurface::shin_deep_water: build_water(samples, random_source, true); target_peak = 0.5f; break;
-	case FootstepSurface::shallow_water: build_water(samples, random_source, false); target_peak = 0.35f; break;
+	case FootstepSurface::shin_deep_water: build_water(samples, random_source); target_peak = 0.5f; break;
+	// Silent surface keeps an empty sound, nothing plays
+	case FootstepSurface::silent: return samples;
 	case FootstepSurface::stone: build_stone(samples, random_source); target_peak = 0.5f; break;
 	}
 	// Each sound scaled to its own peak so surfaces sit at sensible loudness next to each other

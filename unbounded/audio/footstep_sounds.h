@@ -5,7 +5,7 @@
 #include <vector>
 
 // Ground types that sound different underfoot, set per world in WorldDefinition
-enum class FootstepSurface { wooden_floor, sand, snow, flowers, shin_deep_water, shallow_water, stone };
+enum class FootstepSurface { wooden_floor, sand, snow, flowers, shin_deep_water, silent, stone };
 
 const int footstep_sample_rate = 48000;
 

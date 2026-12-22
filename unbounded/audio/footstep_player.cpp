@@ -25,7 +25,7 @@ FootstepPlayer::~FootstepPlayer()
 bool FootstepPlayer::initialise()
 {
 	for (FootstepSurface surface : { FootstepSurface::wooden_floor, FootstepSurface::sand, FootstepSurface::snow,
-			FootstepSurface::flowers, FootstepSurface::shin_deep_water, FootstepSurface::shallow_water, FootstepSurface::stone }) {
+			FootstepSurface::flowers, FootstepSurface::shin_deep_water, FootstepSurface::stone }) {
 		for (int variation_index = 0; variation_index < variations_per_surface; ++variation_index) {
 			sound_bank[surface].push_back(synthesise_footstep(surface, static_cast<uint32_t>(variation_index)));
 		}
@@ -69,7 +69,10 @@ void FootstepPlayer::release()
 void FootstepPlayer::play_step(FootstepSurface surface, float volume, float playback_rate, float stereo_pan)
 {
 	if (!device_running || is_muted) return;
-	const std::vector<std::vector<float>> &surface_sounds = sound_bank[surface];
+	const auto bank_entry = sound_bank.find(surface);
+	// Surfaces without sounds, such as silent, play nothing
+	if (bank_entry == sound_bank.end() || bank_entry->second.empty()) return;
+	const std::vector<std::vector<float>> &surface_sounds = bank_entry->second;
 	// Steps cycle through variations in a shuffled order, never same sound twice in a row
 	step_counter++;
 	const std::vector<float> &chosen_sound = surface_sounds[(step_counter * 7U + (step_counter >> 2)) % surface_sounds.size()];

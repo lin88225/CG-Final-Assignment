@@ -605,7 +605,7 @@ WorldDefinition make_sky_mirror_world()
 {
 	WorldDefinition sky_world;
 	sky_world.world_name = "sky mirror";
-	sky_world.footstep_surface = FootstepSurface::shallow_water;
+	sky_world.footstep_surface = FootstepSurface::silent;
 	sky_world.base_seed = 5531U;
 	sky_world.sky_zenith_colour = glm::vec3(0.02f, 0.12f, 0.5f);
 	sky_world.sky_horizon_colour = glm::vec3(0.22f, 0.44f, 0.82f);
