@@ -33,17 +33,19 @@ inline std::vector<WeatherParticle> compute_weather_particles(int particle_style
 		glm::vec3 random_base(particle_hash_unit(id_value * 3U + 1U), particle_hash_unit(id_value * 3U + 2U), particle_hash_unit(id_value * 3U + 3U));
 		float fall_speed = 1.0f;
 		glm::vec2 quad_half_size(0.03f, 0.03f);
+		// Steady drift grows with time, sway is a bounded wobble that does not, so flakes never speed up the longer the game runs
 		glm::vec3 drift(0.0f);
+		glm::vec3 sway(0.0f);
 		if (particle_style == 1) { fall_speed = 14.0f; quad_half_size = glm::vec2(0.008f, 0.45f); drift = wind_direction * 1.5f; }
-		if (particle_style == 2) { fall_speed = 1.1f; quad_half_size = glm::vec2(0.035f, 0.035f); drift = glm::vec3(std::sin(time_seconds * 0.7f + random_base.x * 30.0f), 0.0f, std::cos(time_seconds * 0.5f + random_base.z * 30.0f)) * 0.5f; }
-		if (particle_style == 3) { fall_speed = 0.8f; quad_half_size = glm::vec2(0.05f, 0.03f); drift = wind_direction * 1.2f + glm::vec3(std::sin(time_seconds + random_base.y * 20.0f), 0.0f, 0.0f) * 0.6f; }
-		if (particle_style == 4) { fall_speed = 0.05f; quad_half_size = glm::vec2(0.015f, 0.015f); drift = glm::vec3(std::sin(time_seconds * 0.3f + random_base.x * 40.0f), std::cos(time_seconds * 0.4f + random_base.y * 30.0f), 0.0f) * 0.3f; }
+		if (particle_style == 2) { fall_speed = 1.1f; quad_half_size = glm::vec2(0.035f, 0.035f); sway = glm::vec3(std::sin(time_seconds * 0.7f + random_base.x * 30.0f) * 0.7f, 0.0f, std::cos(time_seconds * 0.5f + random_base.z * 30.0f)); }
+		if (particle_style == 3) { fall_speed = 0.8f; quad_half_size = glm::vec2(0.05f, 0.03f); drift = wind_direction * 1.2f; sway = glm::vec3(std::sin(time_seconds + random_base.y * 20.0f) * 0.6f, 0.0f, 0.0f); }
+		if (particle_style == 4) { fall_speed = 0.05f; quad_half_size = glm::vec2(0.015f, 0.015f); sway = glm::vec3(std::sin(time_seconds * 0.3f + random_base.x * 40.0f), std::cos(time_seconds * 0.4f + random_base.y * 30.0f) * 0.75f, 0.0f); }
 		fall_speed *= 0.75f + 0.5f * random_base.y;
 		if (particle_style == 2) {
 			float size_random = particle_hash_unit(id_value * 5U + 11U);
 			quad_half_size *= 0.8f + 3.2f * size_random * size_random * size_random;
 		}
-		glm::vec3 travelled = drift * time_seconds - glm::vec3(0.0f, fall_speed * time_seconds, 0.0f);
+		glm::vec3 travelled = drift * time_seconds + sway - glm::vec3(0.0f, fall_speed * time_seconds, 0.0f);
 		glm::vec3 base_position = random_base * box_size + travelled;
 		glm::vec3 shifted = base_position - camera_position + box_size * 0.5f;
 		// GLSL mod, always positive

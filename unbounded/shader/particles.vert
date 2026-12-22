@@ -29,11 +29,13 @@ void main()
 	vec3 box_size = vec3(36.0, 18.0, 36.0);
 	float fall_speed = 1.0;
 	vec2 quad_half_size = vec2(0.03, 0.03);
+	// Steady drift grows with time, sway is a bounded wobble that does not, so flakes never speed up the longer the game runs
 	vec3 drift = vec3(0.0);
+	vec3 sway = vec3(0.0);
 	if (particle_style == 1) { fall_speed = 14.0; quad_half_size = vec2(0.008, 0.45); drift = wind_direction * 1.5; }
-	if (particle_style == 2) { fall_speed = 1.1; quad_half_size = vec2(0.035, 0.035); drift = vec3(sin(time_seconds * 0.7 + random_base.x * 30.0), 0.0, cos(time_seconds * 0.5 + random_base.z * 30.0)) * 0.5; }
-	if (particle_style == 3) { fall_speed = 0.8; quad_half_size = vec2(0.05, 0.03); drift = wind_direction * 1.2 + vec3(sin(time_seconds + random_base.y * 20.0), 0.0, 0.0) * 0.6; }
-	if (particle_style == 4) { fall_speed = 0.05; quad_half_size = vec2(0.015, 0.015); drift = vec3(sin(time_seconds * 0.3 + random_base.x * 40.0), cos(time_seconds * 0.4 + random_base.y * 30.0), 0.0) * 0.3; }
+	if (particle_style == 2) { fall_speed = 1.1; quad_half_size = vec2(0.035, 0.035); sway = vec3(sin(time_seconds * 0.7 + random_base.x * 30.0) * 0.7, 0.0, cos(time_seconds * 0.5 + random_base.z * 30.0)); }
+	if (particle_style == 3) { fall_speed = 0.8; quad_half_size = vec2(0.05, 0.03); drift = wind_direction * 1.2; sway = vec3(sin(time_seconds + random_base.y * 20.0) * 0.6, 0.0, 0.0); }
+	if (particle_style == 4) { fall_speed = 0.05; quad_half_size = vec2(0.015, 0.015); sway = vec3(sin(time_seconds * 0.3 + random_base.x * 40.0), cos(time_seconds * 0.4 + random_base.y * 30.0) * 0.75, 0.0); }
 	fall_speed *= 0.75 + 0.5 * random_base.y;
 	// Flakes come in many sizes, most small and a few big, like soft crosses seen at different distances
 	if (particle_style == 2) {
@@ -41,7 +43,7 @@ void main()
 		quad_half_size *= 0.8 + 3.2 * size_random * size_random * size_random;
 	}
 
-	vec3 travelled = drift * time_seconds - vec3(0.0, fall_speed * time_seconds, 0.0);
+	vec3 travelled = drift * time_seconds + sway - vec3(0.0, fall_speed * time_seconds, 0.0);
 	vec3 base_position = random_base * box_size + travelled;
 	// Wrap into box centred on camera
 	vec3 relative_position = mod(base_position - camera_position + box_size * 0.5, box_size) - box_size * 0.5;
