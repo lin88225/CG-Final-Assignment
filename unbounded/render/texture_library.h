@@ -26,7 +26,7 @@ struct LibraryTexture {
 	std::shared_ptr<CpuImage> cpu_image;
 };
 
-// Holds every texture by name, loaded from the PNG of that name in the textures folder
+// Holds every texture by name, drawn ones load from the PNG of that name in the textures folder and the rest are painted in code
 class TextureLibrary {
 public:
 	void create_all_textures();
@@ -34,6 +34,7 @@ public:
 	void release_all();
 
 private:
+	void register_image(const std::string &texture_name, std::shared_ptr<CpuImage> image_data);
 	std::map<std::string, LibraryTexture> textures_by_name;
 };
 
