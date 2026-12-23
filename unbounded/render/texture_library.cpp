@@ -5,6 +5,7 @@
 
 #include <GLFW/glfw3.h>
 #include <stb_image.h>
+#include <stb_image_write.h>
 
 #include <cmath>
 #include <functional>
@@ -40,23 +41,26 @@ float tiling_noise(float position_x, float position_y, int period, uint32_t seed
 
 using PixelPainter = std::function<glm::vec3(int pixel_x, int pixel_y, float coordinate_u, float coordinate_v)>;
 
-std::shared_ptr<CpuImage> paint_image(int image_size, const PixelPainter &painter)
+// Painting waits until register_image asks for it, a PNG in textures folder means it never runs
+std::function<std::shared_ptr<CpuImage>()> paint_image(int image_size, PixelPainter painter)
 {
-	auto image_data = std::make_shared<CpuImage>();
-	image_data->width = image_size;
-	image_data->height = image_size;
-	image_data->rgba_pixels.resize(static_cast<size_t>(image_size) * image_size * 4);
-	for (int pixel_y = 0; pixel_y < image_size; ++pixel_y) {
-		for (int pixel_x = 0; pixel_x < image_size; ++pixel_x) {
-			glm::vec3 painted_colour = glm::clamp(painter(pixel_x, pixel_y, (pixel_x + 0.5f) / image_size, (pixel_y + 0.5f) / image_size), 0.0f, 1.0f);
-			size_t byte_offset = (static_cast<size_t>(pixel_y) * image_size + pixel_x) * 4;
-			image_data->rgba_pixels[byte_offset + 0] = static_cast<uint8_t>(painted_colour.r * 255.0f + 0.5f);
-			image_data->rgba_pixels[byte_offset + 1] = static_cast<uint8_t>(painted_colour.g * 255.0f + 0.5f);
-			image_data->rgba_pixels[byte_offset + 2] = static_cast<uint8_t>(painted_colour.b * 255.0f + 0.5f);
-			image_data->rgba_pixels[byte_offset + 3] = 255;
+	return [image_size, painter]() {
+		auto image_data = std::make_shared<CpuImage>();
+		image_data->width = image_size;
+		image_data->height = image_size;
+		image_data->rgba_pixels.resize(static_cast<size_t>(image_size) * image_size * 4);
+		for (int pixel_y = 0; pixel_y < image_size; ++pixel_y) {
+			for (int pixel_x = 0; pixel_x < image_size; ++pixel_x) {
+				glm::vec3 painted_colour = glm::clamp(painter(pixel_x, pixel_y, (pixel_x + 0.5f) / image_size, (pixel_y + 0.5f) / image_size), 0.0f, 1.0f);
+				size_t byte_offset = (static_cast<size_t>(pixel_y) * image_size + pixel_x) * 4;
+				image_data->rgba_pixels[byte_offset + 0] = static_cast<uint8_t>(painted_colour.r * 255.0f + 0.5f);
+				image_data->rgba_pixels[byte_offset + 1] = static_cast<uint8_t>(painted_colour.g * 255.0f + 0.5f);
+				image_data->rgba_pixels[byte_offset + 2] = static_cast<uint8_t>(painted_colour.b * 255.0f + 0.5f);
+				image_data->rgba_pixels[byte_offset + 3] = 255;
+			}
 		}
-	}
-	return image_data;
+		return image_data;
+	};
 }
 
 std::shared_ptr<CpuImage> load_png_override(const std::string &texture_name)
@@ -130,12 +134,20 @@ GLuint upload_image_to_gl(const CpuImage &image_data)
 	return texture_id;
 }
 
-void TextureLibrary::register_image(const std::string &texture_name, std::shared_ptr<CpuImage> image_data)
+void TextureLibrary::register_image(const std::string &texture_name, const std::function<std::shared_ptr<CpuImage>()> &paint_source)
 {
-	// Custom design area: drop textures/<name>.png in to replace any generated texture
-	std::shared_ptr<CpuImage> override_image = load_png_override(texture_name);
-	if (override_image) {
-		image_data = override_image;
+	std::shared_ptr<CpuImage> image_data;
+	if (!export_folder.empty()) {
+		// Export always paints, so saved files are the generated look
+		image_data = paint_source();
+		std::string file_path = export_folder + "/" + texture_name + ".png";
+		if (!stbi_write_png(file_path.c_str(), image_data->width, image_data->height, 4, image_data->rgba_pixels.data(), image_data->width * 4)) {
+			std::cerr << "Could not write " << file_path << std::endl;
+		}
+	} else {
+		// Custom design area: textures/<name>.png is used when present, and only then is nothing painted
+		image_data = load_png_override(texture_name);
+		if (!image_data) image_data = paint_source();
 	}
 	image_data->build_linear_table();
 	LibraryTexture library_entry;

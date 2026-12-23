@@ -1124,6 +1124,7 @@ int main(int argument_count, char **argument_values)
 		if (argument_text == "capture_only" && argument_index + 1 < argument_count) {
 			application.capture_name_prefix = argument_values[++argument_index];
 		}
+		if (argument_text == "export_textures" && argument_index + 1 < argument_count) application.texture_library.set_export_folder(argument_values[++argument_index]);
 		if (argument_text == "vsync") benchmark.vsync_enabled = true;
 		if (argument_text == "selftest") self_test.enabled = true;
 		if (argument_text == "profile") {
@@ -1174,6 +1175,11 @@ int main(int argument_count, char **argument_values)
 	}
 
 	application.texture_library.create_all_textures();
+	if (application.texture_library.is_exporting()) {
+		application.texture_library.release_all();
+		glfwTerminate();
+		return 0;
+	}
 	application.prop_catalogue.build_all_props();
 	application.world_sequence = build_world_sequence();
 	application.frame_pipeline.initialise(internal_width, internal_height);

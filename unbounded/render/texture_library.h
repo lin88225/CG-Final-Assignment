@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <functional>
 
 // Texture pixels kept on CPU as well, so ray tracer shades with same colours as raster
 struct CpuImage {
@@ -30,12 +31,17 @@ struct LibraryTexture {
 class TextureLibrary {
 public:
 	void create_all_textures();
+	// Paints every texture in code and saves it as a PNG in this folder, then textures/ can hold them so nothing is painted at start up
+	void set_export_folder(const std::string &folder) { export_folder = folder; }
+	bool is_exporting() const { return !export_folder.empty(); }
 	const LibraryTexture &get(const std::string &texture_name) const;
 	void release_all();
 
 private:
-	void register_image(const std::string &texture_name, std::shared_ptr<CpuImage> image_data);
+	// Source paints the image only when no PNG exists for this name
+	void register_image(const std::string &texture_name, const std::function<std::shared_ptr<CpuImage>()> &paint_source);
 	std::map<std::string, LibraryTexture> textures_by_name;
+	std::string export_folder;
 };
 
 GLuint upload_image_to_gl(const CpuImage &image_data);
