@@ -86,7 +86,13 @@ std::shared_ptr<CpuImage> load_texture_png(const std::string &texture_name)
 	auto image_data = std::make_shared<CpuImage>();
 	image_data->width = image_width;
 	image_data->height = image_height;
-	image_data->rgba_pixels.assign(loaded_pixels, loaded_pixels + static_cast<size_t>(image_width) * image_height * 4);
+	// PNG rows run top to bottom and OpenGL texture rows run bottom to top, so rows are copied in reverse to keep the picture upright
+	image_data->rgba_pixels.resize(static_cast<size_t>(image_width) * image_height * 4);
+	const size_t row_byte_count = static_cast<size_t>(image_width) * 4;
+	for (int row_index = 0; row_index < image_height; ++row_index) {
+		const uint8_t *source_row = loaded_pixels + static_cast<size_t>(image_height - 1 - row_index) * row_byte_count;
+		std::copy(source_row, source_row + row_byte_count, image_data->rgba_pixels.begin() + static_cast<size_t>(row_index) * row_byte_count);
+	}
 	stbi_image_free(loaded_pixels);
 	return image_data;
 }
