@@ -226,7 +226,7 @@ void PropCatalogue::build_all_props()
 
 namespace {
 
-WorldDefinition make_house_world()
+WorldDefinition make_house_world_for(bool morning)
 {
 	WorldDefinition house_world;
 	house_world.world_name = "house";
@@ -246,9 +246,22 @@ WorldDefinition make_house_world()
 	house_world.ambient_sky_colour = glm::vec3(0.05f, 0.025f, 0.03f);
 	house_world.ambient_ground_colour = glm::vec3(0.018f, 0.012f, 0.012f);
 	house_world.exposure = 1.25f;
+	// Morning outside, warm low sun through the window, blue sky and no lamp
+	if (morning) {
+		house_world.sky_zenith_colour = glm::vec3(0.22f, 0.42f, 0.82f);
+		house_world.sky_horizon_colour = glm::vec3(0.78f, 0.82f, 0.88f);
+		house_world.fog_colour = glm::vec3(0.78f, 0.82f, 0.88f);
+		house_world.key_light_direction = glm::normalize(glm::vec3(-1.0f, 0.5f, 0.15f));
+		house_world.key_light_colour = glm::vec3(2.1f, 1.75f, 1.25f);
+		house_world.celestial_direction = house_world.key_light_direction;
+		house_world.celestial_colour = glm::vec3(4.0f, 3.4f, 2.5f);
+		house_world.ambient_sky_colour = glm::vec3(0.4f, 0.4f, 0.4f);
+		house_world.ambient_ground_colour = glm::vec3(0.2f, 0.17f, 0.13f);
+		house_world.exposure = 0.95f;
+	}
 	// Warm desk lamp is main light in room
 	house_world.point_light_position = glm::vec3(-0.97f, 1.02f, -1.56f);
-	house_world.point_light_colour = glm::vec3(1.0f, 0.68f, 0.38f);
+	house_world.point_light_colour = morning ? glm::vec3(0.0f) : glm::vec3(1.0f, 0.68f, 0.38f);
 	house_world.point_light_range = 3.6f;
 	// Tree silhouettes outside window, nearest ones cast shadows into room
 	const glm::vec3 outside_tree_spots[] = {
@@ -260,10 +273,11 @@ WorldDefinition make_house_world()
 	for (const glm::vec3 &tree_spot : outside_tree_spots) {
 		glm::mat4 tree_transform = glm::rotate(glm::translate(glm::mat4(1.0f), tree_spot), tree_variant * 1.3f, glm::vec3(0.0f, 1.0f, 0.0f));
 		tree_transform = glm::scale(tree_transform, glm::vec3(0.9f + 0.05f * (tree_variant % 4)));
-		house_world.fixed_placements.push_back({ "bare_tree_" + std::to_string((tree_variant * 5) % 12), tree_transform, glm::vec3(0.08f, 0.05f, 0.06f) });
+		house_world.fixed_placements.push_back({ "bare_tree_" + std::to_string((tree_variant * 5) % 12), tree_transform, morning ? glm::vec3(2.0f, 1.7f, 1.4f) : glm::vec3(0.08f, 0.05f, 0.06f) });
 		tree_variant++;
 	}
-	house_world.fixed_placements.push_back({ "outside_ground", glm::mat4(1.0f), glm::vec3(1.0f) });
+	// Yard turns green in the daylight
+	house_world.fixed_placements.push_back({ "outside_ground", glm::mat4(1.0f), morning ? glm::vec3(1.6f, 4.0f, 2.0f) : glm::vec3(1.0f) });
 	// Glass vase on desk beside PC, lamp light bends through it in traced image
 	house_world.fixed_placements.push_back({ "glass_vase", glm::translate(glm::mat4(1.0f), glm::vec3(-1.72f, 0.765f, -1.55f)), glm::vec3(1.0f) });
 	for (const char *room_part : { "house_floor", "house_walls", "house_ceiling", "house_furniture", "house_rug", "house_lamp_shade", "house_mirror", "computer_screen" }) {
@@ -556,6 +570,11 @@ WorldDefinition make_flooded_tunnel_world()
 
 }
 
+WorldDefinition make_house_world(bool morning)
+{
+	return make_house_world_for(morning);
+}
+
 WorldDefinition make_stairwell_world()
 {
 	WorldDefinition stair_world;
@@ -666,7 +685,7 @@ WorldDefinition make_sky_mirror_world()
 std::vector<WorldDefinition> build_world_sequence()
 {
 	return {
-		make_house_world(),
+		make_house_world(false),
 		make_desert_world(),
 		make_snow_forest_world(),
 		make_flower_field_world(),

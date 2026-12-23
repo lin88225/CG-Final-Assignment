@@ -181,6 +181,8 @@ struct WorldDefinition {
 };
 
 // Custom design area: worlds are data, add a new WorldDefinition here to add a world
+// Bedroom at dusk for the start, or in the morning for when she comes back to it at the end
+WorldDefinition make_house_world(bool morning);
 std::vector<WorldDefinition> build_world_sequence();
 
 #endif

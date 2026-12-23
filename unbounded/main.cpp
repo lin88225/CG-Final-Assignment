@@ -274,6 +274,8 @@ void enter_world(int world_index)
 {
 	application.current_world_index = world_index;
 	application.world_visit_count++;
+	// Back in the bedroom at the end of the walk it is morning outside
+	if (world_index == 0) application.world_sequence[0] = make_house_world(application.world_visit_count > application.world_sequence.size());
 	const WorldDefinition &world = current_world();
 	application.world_streamer.begin_world(&world, application.world_visit_count, &application.prop_catalogue);
 	application.trace_trail.reset(world.trail_style, world.trail_colour);
