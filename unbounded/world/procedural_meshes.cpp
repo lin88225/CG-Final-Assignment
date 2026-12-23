@@ -53,6 +53,110 @@ void add_double_sided_triangle(MeshData &target_mesh, glm::vec3 corner_a, glm::v
 	add_flat_triangle(target_mesh, corner_a, corner_b, corner_c, face_colour, 2.0f);
 }
 
+
+// Adds one triangle and turns it round if its winding faces against its vertex normals
+void add_outward_triangle(MeshData &target_mesh, uint32_t index_a, uint32_t index_b, uint32_t index_c)
+{
+	const glm::vec3 position_a = target_mesh.vertices[index_a].position;
+	glm::vec3 face_direction = glm::cross(target_mesh.vertices[index_b].position - position_a, target_mesh.vertices[index_c].position - position_a);
+	glm::vec3 vertex_direction = target_mesh.vertices[index_a].normal + target_mesh.vertices[index_b].normal + target_mesh.vertices[index_c].normal;
+	if (glm::dot(face_direction, vertex_direction) < 0.0f) std::swap(index_b, index_c);
+	target_mesh.indices.push_back(index_a);
+	target_mesh.indices.push_back(index_b);
+	target_mesh.indices.push_back(index_c);
+}
+
+// Smooth shaded ellipsoid, a unit sphere stretched by transform so normals stay soft
+void add_smooth_ellipsoid(MeshData &target_mesh, const glm::mat4 &ellipsoid_transform, glm::vec3 face_colour, int ring_count = 8, int segment_count = 14)
+{
+	glm::mat3 normal_matrix = glm::transpose(glm::inverse(glm::mat3(ellipsoid_transform)));
+	uint32_t index_base = static_cast<uint32_t>(target_mesh.vertices.size());
+	const int column_count = segment_count + 1;
+	for (int ring_index = 0; ring_index <= ring_count; ++ring_index) {
+		float polar_angle = full_turn_radians * 0.5f * ring_index / ring_count;
+		for (int segment_index = 0; segment_index <= segment_count; ++segment_index) {
+			float azimuth_angle = full_turn_radians * segment_index / segment_count;
+			glm::vec3 unit_point(std::sin(polar_angle) * std::cos(azimuth_angle), std::cos(polar_angle), std::sin(polar_angle) * std::sin(azimuth_angle));
+			glm::vec3 world_point = glm::vec3(ellipsoid_transform * glm::vec4(unit_point, 1.0f));
+			glm::vec3 world_normal = glm::normalize(normal_matrix * unit_point);
+			target_mesh.vertices.push_back({ world_point, world_normal, face_colour, glm::vec2(world_point.x + world_point.z, world_point.y) });
+		}
+	}
+	for (int ring_index = 0; ring_index < ring_count; ++ring_index) {
+		for (int segment_index = 0; segment_index < segment_count; ++segment_index) {
+			uint32_t upper_left = index_base + ring_index * column_count + segment_index;
+			uint32_t lower_left = upper_left + column_count;
+			add_outward_triangle(target_mesh, upper_left, lower_left, upper_left + 1);
+			add_outward_triangle(target_mesh, upper_left + 1, lower_left, lower_left + 1);
+		}
+	}
+}
+
+// Ellipsoid whose long axis runs from start to end, width_hint says which way the wide side faces
+glm::mat4 along_line_transform(glm::vec3 start_point, glm::vec3 end_point, glm::vec3 width_hint, float half_width, float half_thickness)
+{
+	glm::vec3 long_axis = end_point - start_point;
+	float half_length = glm::length(long_axis) * 0.5f;
+	long_axis = glm::normalize(long_axis);
+	glm::vec3 width_axis = glm::normalize(width_hint - long_axis * glm::dot(width_hint, long_axis));
+	glm::vec3 thickness_axis = glm::cross(width_axis, long_axis);
+	glm::mat4 line_transform(1.0f);
+	line_transform[0] = glm::vec4(width_axis * half_width, 0.0f);
+	line_transform[1] = glm::vec4(long_axis * half_length, 0.0f);
+	line_transform[2] = glm::vec4(thickness_axis * half_thickness, 0.0f);
+	line_transform[3] = glm::vec4((start_point + end_point) * 0.5f, 1.0f);
+	return line_transform;
+}
+
+// Axis aligned ellipsoid at a centre, used for round parts that need no tilt
+glm::mat4 ellipsoid_at(glm::vec3 centre, glm::vec3 radii)
+{
+	return glm::scale(glm::translate(glm::mat4(1.0f), centre), radii);
+}
+
+// Box with rounded edges and corners and smooth normals, for soft bedding and furniture
+void add_rounded_box(MeshData &target_mesh, glm::vec3 centre, glm::vec3 half_extents, float corner_radius, glm::vec3 face_colour)
+{
+	corner_radius = std::min(corner_radius, std::min(half_extents.x, std::min(half_extents.y, half_extents.z)));
+	glm::vec3 inner_extents = half_extents - glm::vec3(corner_radius);
+	// Samples crowd toward each edge so the rounded strip gets four steps over a quarter turn
+	auto axis_samples = [&](int axis_index) {
+		float half_size = half_extents[axis_index];
+		float inner_size = inner_extents[axis_index];
+		return std::vector<float>{ -half_size, -half_size + 0.5f * corner_radius, -inner_size, inner_size, inner_size + 0.5f * corner_radius, half_size };
+	};
+	for (int face_axis = 0; face_axis < 3; ++face_axis) {
+		for (float face_sign : { -1.0f, 1.0f }) {
+			int first_axis = (face_axis + 1) % 3;
+			int second_axis = (face_axis + 2) % 3;
+			std::vector<float> first_samples = axis_samples(first_axis);
+			std::vector<float> second_samples = axis_samples(second_axis);
+			uint32_t index_base = static_cast<uint32_t>(target_mesh.vertices.size());
+			const int sample_count = static_cast<int>(first_samples.size());
+			for (float first_value : first_samples) {
+				for (float second_value : second_samples) {
+					glm::vec3 box_point(0.0f);
+					box_point[face_axis] = face_sign * half_extents[face_axis];
+					box_point[first_axis] = first_value;
+					box_point[second_axis] = second_value;
+					glm::vec3 inner_point = glm::clamp(box_point, -inner_extents, inner_extents);
+					glm::vec3 offset = box_point - inner_point;
+					glm::vec3 surface_normal = glm::length(offset) > 1e-6f ? glm::normalize(offset) : glm::vec3(0.0f);
+					glm::vec3 surface_point = centre + inner_point + surface_normal * corner_radius;
+					target_mesh.vertices.push_back({ surface_point, surface_normal, face_colour, glm::vec2(surface_point.x + surface_point.z, surface_point.y) });
+				}
+			}
+			for (int first_index = 0; first_index + 1 < sample_count; ++first_index) {
+				for (int second_index = 0; second_index + 1 < sample_count; ++second_index) {
+					uint32_t corner_a = index_base + first_index * sample_count + second_index;
+					uint32_t corner_b = corner_a + sample_count;
+					add_outward_triangle(target_mesh, corner_a, corner_b, corner_a + 1);
+					add_outward_triangle(target_mesh, corner_a + 1, corner_b, corner_b + 1);
+				}
+			}
+		}
+	}
+}
 }
 
 namespace mesh_builder {
@@ -1232,70 +1336,48 @@ MeshData build_house_furniture()
 			add_prism(furniture_mesh, glm::vec3(leg_x, 0.0f, leg_z), 6, 0.04f, 0.035f, 0.18f, dark_wood_colour, 1.0f);
 		}
 	}
-	add_box(furniture_mesh, glm::vec3(1.43f, 0.25f, -0.92f), glm::vec3(0.47f, 0.07f, 0.98f), wood_colour, 1.0f);
-	add_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.86f), glm::vec3(0.47f, 0.28f, 0.035f), wood_colour, 1.0f);
-	add_box(furniture_mesh, glm::vec3(1.43f, 0.42f, -0.92f), glm::vec3(0.44f, 0.1f, 0.93f), glm::vec3(0.94f, 0.92f, 0.96f), 1.0f);
-	add_box(furniture_mesh, glm::vec3(1.43f, 0.55f, -0.5f), glm::vec3(0.46f, 0.04f, 0.55f), glm::vec3(0.62f, 0.68f, 0.78f), 1.0f);
-	add_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.08f), glm::vec3(0.46f, 0.05f, 0.07f), glm::vec3(0.96f, 0.95f, 0.98f), 1.0f);
-	add_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.6f), glm::vec3(0.32f, 0.08f, 0.17f), glm::vec3(0.98f, 0.97f, 0.96f), 1.0f);
-	// Plush rabbit sitting up facing room, round and soft, with bow, snout, nose, eyes with highlights, cheeks, long leaf ears, paws, feet and tail
+	add_rounded_box(furniture_mesh, glm::vec3(1.43f, 0.25f, -0.92f), glm::vec3(0.47f, 0.07f, 0.98f), 0.03f, wood_colour);
+	add_rounded_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.86f), glm::vec3(0.47f, 0.28f, 0.035f), 0.035f, wood_colour);
+	// Soft rounded mattress, then one duvet slab that drapes over its sides, a folded band and a puffy pillow
+	add_rounded_box(furniture_mesh, glm::vec3(1.43f, 0.42f, -0.92f), glm::vec3(0.44f, 0.1f, 0.93f), 0.07f, glm::vec3(0.94f, 0.92f, 0.96f));
+	add_rounded_box(furniture_mesh, glm::vec3(1.43f, 0.49f, -0.5f), glm::vec3(0.465f, 0.11f, 0.55f), 0.07f, glm::vec3(0.62f, 0.68f, 0.78f));
+	add_rounded_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.08f), glm::vec3(0.475f, 0.055f, 0.075f), 0.05f, glm::vec3(0.96f, 0.95f, 0.98f));
+	add_rounded_box(furniture_mesh, glm::vec3(1.43f, 0.6f, -1.6f), glm::vec3(0.3f, 0.085f, 0.17f), 0.075f, glm::vec3(0.98f, 0.97f, 0.96f));
+	// Plush rabbit sitting up facing room, built from smooth ellipsoids with a bow, snout, nose, eyes with highlights, cheeks, long ears, arms and feet
 	glm::vec3 plush_colour(0.96f, 0.92f, 0.86f);
 	glm::vec3 plush_light(1.0f, 0.97f, 0.93f);
 	glm::vec3 plush_pink(0.93f, 0.66f, 0.7f);
 	glm::vec3 plush_dark(0.14f, 0.1f, 0.1f);
 	glm::vec3 bow_colour(0.8f, 0.3f, 0.36f);
-	const glm::vec3 plush_base(1.15f, 0.6f, -1.4f);
-	// Round body, belly bulges out
-	add_prism(furniture_mesh, plush_base, 12, 0.07f, 0.1f, 0.06f, plush_colour, 1.0f);
-	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.06f, 0.0f), 12, 0.1f, 0.085f, 0.07f, plush_colour, 1.0f);
-	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.065f, 0.075f), plush_base + glm::vec3(0.0f, 0.065f, 0.086f), 10, 0.055f, 0.05f, plush_light, 1.0f);
-	// Wide round head built from three rings
-	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.12f, 0.0f), 12, 0.065f, 0.092f, 0.045f, plush_colour, 1.0f);
-	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.165f, 0.0f), 12, 0.092f, 0.075f, 0.05f, plush_colour, 1.0f);
-	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.215f, 0.0f), 12, 0.075f, 0.04f, 0.015f, plush_colour, 1.0f);
-	// Snout, nose and tiny mouth
-	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.16f, 0.07f), plush_base + glm::vec3(0.0f, 0.158f, 0.105f), 8, 0.036f, 0.029f, plush_light, 1.0f);
-	add_oriented_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.171f, 0.104f), plush_base + glm::vec3(0.0f, 0.171f, 0.113f), 6, 0.013f, 0.011f, plush_pink, 1.0f);
-	add_box(furniture_mesh, plush_base + glm::vec3(0.0f, 0.144f, 0.1f), glm::vec3(0.0025f, 0.008f, 0.001f), plush_dark, 1.0f);
+	const glm::vec3 plush_base(1.12f, 0.6f, -1.3f);
+	// Round body with a lighter belly patch and a wide head
+	add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(0.0f, 0.085f, 0.0f), glm::vec3(0.1f, 0.09f, 0.085f)), plush_colour, 10, 16);
+	add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(0.0f, 0.075f, 0.04f), glm::vec3(0.065f, 0.06f, 0.05f)), plush_light);
+	add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(0.0f, 0.19f, 0.01f), glm::vec3(0.098f, 0.082f, 0.085f)), plush_colour, 10, 16);
+	// Snout, nose, eyes with highlights and soft cheeks
+	add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(0.0f, 0.172f, 0.072f), glm::vec3(0.04f, 0.03f, 0.03f)), plush_light);
+	add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(0.0f, 0.182f, 0.099f), glm::vec3(0.013f, 0.009f, 0.01f)), plush_pink, 6, 10);
 	// Bow at neck
-	add_box(furniture_mesh, plush_base + glm::vec3(0.0f, 0.124f, 0.08f), glm::vec3(0.011f, 0.011f, 0.008f), bow_colour, 1.0f);
+	add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(0.0f, 0.113f, 0.086f), glm::vec3(0.011f, 0.011f, 0.01f)), bow_colour, 6, 10);
 	for (float side_sign : { -1.0f, 1.0f }) {
-		add_double_sided_triangle(furniture_mesh, plush_base + glm::vec3(0.0f, 0.124f, 0.084f), plush_base + glm::vec3(side_sign * 0.04f, 0.141f, 0.082f), plush_base + glm::vec3(side_sign * 0.04f, 0.107f, 0.082f), bow_colour * 0.95f);
+		add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(side_sign * 0.03f, 0.113f, 0.084f), glm::vec3(0.028f, 0.017f, 0.01f)), bow_colour * 0.95f, 6, 10);
+		add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(side_sign * 0.04f, 0.2f, 0.083f), glm::vec3(0.011f, 0.014f, 0.008f)), plush_dark, 6, 10);
+		add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(side_sign * 0.037f, 0.206f, 0.0895f), glm::vec3(0.004f, 0.004f, 0.003f)), glm::vec3(1.0f), 4, 8);
+		add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(side_sign * 0.068f, 0.172f, 0.062f), glm::vec3(0.02f, 0.014f, 0.011f)), glm::mix(plush_colour, plush_pink, 0.55f), 6, 10);
 		// Arm resting against front of body, ending in a paw
-		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.09f, 0.11f, 0.01f), plush_base + glm::vec3(side_sign * 0.08f, 0.06f, 0.075f), 8, 0.026f, 0.022f, plush_colour, 1.0f);
-		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.08f, 0.062f, 0.073f), plush_base + glm::vec3(side_sign * 0.08f, 0.052f, 0.086f), 7, 0.021f, 0.017f, plush_light, 1.0f);
+		add_smooth_ellipsoid(furniture_mesh, along_line_transform(plush_base + glm::vec3(side_sign * 0.095f, 0.135f, 0.0f), plush_base + glm::vec3(side_sign * 0.08f, 0.05f, 0.07f), glm::vec3(1.0f, 0.0f, 0.0f), 0.03f, 0.03f), plush_colour, 8, 12);
+		add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(side_sign * 0.08f, 0.055f, 0.075f), glm::vec3(0.024f, 0.022f, 0.024f)), plush_light, 6, 10);
 		// Foot with pink pad
-		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.055f, 0.025f, 0.04f), plush_base + glm::vec3(side_sign * 0.057f, 0.022f, 0.11f), 8, 0.033f, 0.028f, plush_colour, 1.0f);
-		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.057f, 0.022f, 0.109f), plush_base + glm::vec3(side_sign * 0.057f, 0.022f, 0.114f), 7, 0.019f, 0.017f, plush_pink, 1.0f);
-		// Eye bead with highlight and a soft cheek
-		add_box(furniture_mesh, plush_base + glm::vec3(side_sign * 0.04f, 0.18f, 0.079f), glm::vec3(0.009f, 0.012f, 0.004f), plush_dark, 1.0f);
-		add_box(furniture_mesh, plush_base + glm::vec3(side_sign * 0.037f, 0.186f, 0.0835f), glm::vec3(0.003f, 0.003f, 0.001f), glm::vec3(1.0f), 1.0f);
-		add_oriented_prism(furniture_mesh, plush_base + glm::vec3(side_sign * 0.062f, 0.153f, 0.063f), plush_base + glm::vec3(side_sign * 0.062f, 0.153f, 0.069f), 8, 0.016f, 0.014f, glm::mix(plush_colour, plush_pink, 0.55f), 1.0f);
-		// Long ear as a flat leaf with pink inside, right ear stands up and left ear flops outward
-		float ear_lean = side_sign > 0.0f ? 0.02f : 0.1f;
-		float ear_height = side_sign > 0.0f ? 0.37f : 0.33f;
-		glm::vec3 ear_base = plush_base + glm::vec3(side_sign * 0.042f, 0.2f, -0.01f);
-		glm::vec3 ear_tip = plush_base + glm::vec3(side_sign * (0.05f + ear_lean), ear_height, -0.03f);
-		glm::vec3 ear_middle = glm::mix(ear_base, ear_tip, 0.55f);
-		for (int ear_layer = 0; ear_layer < 2; ++ear_layer) {
-			float width_scale = ear_layer == 0 ? 1.0f : 0.55f;
-			glm::vec3 layer_shift(0.0f, 0.0f, ear_layer == 0 ? 0.0f : 0.004f);
-			glm::vec3 ear_colour = ear_layer == 0 ? plush_colour : plush_pink;
-			glm::vec3 base_left = ear_base + layer_shift - glm::vec3(0.024f * width_scale, 0.0f, 0.0f);
-			glm::vec3 base_right = ear_base + layer_shift + glm::vec3(0.024f * width_scale, 0.0f, 0.0f);
-			glm::vec3 middle_left = ear_middle + layer_shift - glm::vec3(0.034f * width_scale, 0.0f, 0.0f);
-			glm::vec3 middle_right = ear_middle + layer_shift + glm::vec3(0.034f * width_scale, 0.0f, 0.0f);
-			glm::vec3 tip_point = glm::mix(ear_middle, ear_tip, ear_layer == 0 ? 1.0f : 0.8f) + layer_shift;
-			add_double_sided_triangle(furniture_mesh, base_left, base_right, middle_right, ear_colour);
-			add_double_sided_triangle(furniture_mesh, base_left, middle_right, middle_left, ear_colour);
-			add_double_sided_triangle(furniture_mesh, middle_left, middle_right, tip_point, ear_colour);
-		}
+		add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(side_sign * 0.055f, 0.026f, 0.065f), glm::vec3(0.036f, 0.026f, 0.06f)), plush_colour, 8, 12);
+		add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(side_sign * 0.055f, 0.028f, 0.115f), glm::vec3(0.018f, 0.018f, 0.009f)), plush_pink, 6, 10);
+		// Long ear as a flat rounded leaf with a pink inside, right ear stands up and left ear flops outward
+		glm::vec3 ear_base = plush_base + glm::vec3(side_sign * 0.045f, 0.245f, -0.005f);
+		glm::vec3 ear_tip = side_sign > 0.0f ? plush_base + glm::vec3(0.07f, 0.4f, -0.03f) : plush_base + glm::vec3(-0.15f, 0.34f, -0.03f);
+		add_smooth_ellipsoid(furniture_mesh, along_line_transform(ear_base, ear_tip, glm::vec3(0.0f, 0.0f, 1.0f), 0.012f, 0.03f), plush_colour, 8, 12);
+		add_smooth_ellipsoid(furniture_mesh, along_line_transform(ear_base + glm::vec3(0.0f, 0.0f, 0.007f) + (ear_tip - ear_base) * 0.1f, ear_tip + glm::vec3(0.0f, 0.0f, 0.007f) - (ear_tip - ear_base) * 0.12f, glm::vec3(0.0f, 0.0f, 1.0f), 0.008f, 0.018f), plush_pink, 8, 12);
 	}
 	// Round fluffy tail
-	add_prism(furniture_mesh, plush_base + glm::vec3(0.0f, 0.03f, -0.09f), 10, 0.036f, 0.03f, 0.05f, plush_light, 1.0f);
-	for (float slipper_x : { 0.72f, 0.84f }) {
-		add_box(furniture_mesh, glm::vec3(slipper_x, 0.03f, 0.25f), glm::vec3(0.045f, 0.03f, 0.11f), glm::vec3(0.85f, 0.7f, 0.72f), 1.0f);
-	}
+	add_smooth_ellipsoid(furniture_mesh, ellipsoid_at(plush_base + glm::vec3(0.0f, 0.045f, -0.095f), glm::vec3(0.04f, 0.04f, 0.04f)), plush_light, 8, 12);
 	// Clock on back wall above bed, shelf on right wall above bed
 	// Clock with dark rim and hour ticks
 	add_oriented_prism(furniture_mesh, glm::vec3(1.43f, 1.75f, -1.9f), glm::vec3(1.43f, 1.75f, -1.865f), 16, 0.145f, 0.145f, dark_wood_colour, 1.0f);
