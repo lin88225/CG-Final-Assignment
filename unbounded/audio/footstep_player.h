@@ -40,9 +40,8 @@ private:
 		float right_gain = 0.0f;
 	};
 
-	static const int variations_per_surface = 6;
 	static const int voice_limit = 8;
-	// Every surface synthesised up front, a step only picks one, nothing is built on audio thread
+	// Every surface loaded up front, a step only picks one, nothing is read on audio thread
 	std::map<FootstepSurface, std::vector<std::vector<float>>> sound_bank;
 	std::array<ActiveVoice, voice_limit> voices;
 	std::mutex voice_mutex;

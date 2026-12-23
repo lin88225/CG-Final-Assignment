@@ -1,223 +1,85 @@
 #include "footstep_sounds.h"
 
-#include <core/hash_noise.h>
+#include <core/resource_paths.h>
+
+#include <miniaudio.h>
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
+#include <string>
 
 namespace {
 
-const float two_pi = 6.2831853f;
-
-// One pole filter, cheap and good enough to shape noise into sand, snow or water
-struct OnePoleFilter {
-	float smoothing = 0.0f;
-	float state = 0.0f;
-	void set_cutoff(float cutoff_hertz)
-	{
-		smoothing = 1.0f - std::exp(-two_pi * cutoff_hertz / footstep_sample_rate);
-	}
-	float low_pass(float input_sample)
-	{
-		state += smoothing * (input_sample - state);
-		return state;
-	}
-	float high_pass(float input_sample)
-	{
-		return input_sample - low_pass(input_sample);
-	}
-};
-
-int seconds_to_samples(float duration_seconds)
+// Loudest sample of each surface, so surfaces sit at sensible loudness next to each other
+float target_peak_for(FootstepSurface surface)
 {
-	return static_cast<int>(duration_seconds * footstep_sample_rate);
-}
-
-// Fast rise then exponential fall, value at time in seconds
-float attack_decay_envelope(float time_seconds, float attack_seconds, float decay_seconds)
-{
-	if (time_seconds < 0.0f) return 0.0f;
-	if (time_seconds < attack_seconds) return time_seconds / attack_seconds;
-	return std::exp(-(time_seconds - attack_seconds) / decay_seconds);
-}
-
-// Adds a short decaying sine, used for wood knocks and water bubbles. Pitch can glide up or down
-void add_sine_blip(std::vector<float> &samples, float start_seconds, float start_hertz, float end_hertz, float decay_seconds, float amplitude)
-{
-	int start_index = seconds_to_samples(start_seconds);
-	int blip_length = seconds_to_samples(decay_seconds * 5.0f);
-	float phase = 0.0f;
-	for (int offset = 0; offset < blip_length && start_index + offset < static_cast<int>(samples.size()); ++offset) {
-		float time_seconds = static_cast<float>(offset) / footstep_sample_rate;
-		float glide_amount = std::min(1.0f, time_seconds / (decay_seconds * 3.0f));
-		float frequency = start_hertz + (end_hertz - start_hertz) * glide_amount;
-		phase += two_pi * frequency / footstep_sample_rate;
-		samples[start_index + offset] += amplitude * std::sin(phase) * attack_decay_envelope(time_seconds, 0.002f, decay_seconds);
-	}
-}
-
-// Old floorboard with low knock, soft heel tap and a rare faint settle of wood
-void build_wooden_floor(std::vector<float> &samples, SeededRandom &random_source)
-{
-	samples.assign(seconds_to_samples(0.3f), 0.0f);
-	float knock_hertz = random_source.next_range(90.0f, 120.0f);
-	add_sine_blip(samples, 0.0f, knock_hertz * 1.25f, knock_hertz, 0.04f, 0.7f);
-	add_sine_blip(samples, 0.0f, knock_hertz * 2.2f, knock_hertz * 2.0f, 0.018f, 0.18f);
-	// Dull noise body under knock, so it sounds like a boot on a board and not a pure tone
-	OnePoleFilter body_filter, body_filter_second;
-	body_filter.set_cutoff(700.0f);
-	body_filter_second.smoothing = body_filter.smoothing;
-	for (int sample_index = 0; sample_index < seconds_to_samples(0.08f); ++sample_index) {
-		float time_seconds = static_cast<float>(sample_index) / footstep_sample_rate;
-		samples[sample_index] += 0.5f * body_filter_second.low_pass(body_filter.low_pass(random_source.next_range(-1.0f, 1.0f))) * attack_decay_envelope(time_seconds, 0.002f, 0.02f);
-	}
-	// Faint settle of wood, soft pitch glide and no harsh edge
-	if (random_source.next_unit_float() < 0.12f) {
-		float settle_hertz = random_source.next_range(170.0f, 260.0f);
-		float phase = 0.0f;
-		int settle_start = seconds_to_samples(0.04f);
-		for (int sample_index = settle_start; sample_index < static_cast<int>(samples.size()); ++sample_index) {
-			float time_seconds = static_cast<float>(sample_index - settle_start) / footstep_sample_rate;
-			phase += two_pi * settle_hertz * (1.0f - 0.2f * time_seconds) / footstep_sample_rate;
-			float swell = std::sin(3.14159f * std::min(1.0f, time_seconds / 0.2f));
-			samples[sample_index] += 0.05f * (std::sin(phase) + 0.3f * std::sin(2.0f * phase)) * swell;
-		}
-	}
-}
-
-// Sand: soft grainy hiss, heel then toe a moment later
-void build_sand(std::vector<float> &samples, SeededRandom &random_source)
-{
-	samples.assign(seconds_to_samples(0.3f), 0.0f);
-	OnePoleFilter grain_filter, grain_filter_second;
-	grain_filter.set_cutoff(random_source.next_range(1400.0f, 2200.0f));
-	grain_filter_second.smoothing = grain_filter.smoothing;
-	float toe_delay = random_source.next_range(0.06f, 0.09f);
-	for (int sample_index = 0; sample_index < static_cast<int>(samples.size()); ++sample_index) {
-		float time_seconds = static_cast<float>(sample_index) / footstep_sample_rate;
-		float envelope = attack_decay_envelope(time_seconds, 0.015f, 0.05f) + 0.6f * attack_decay_envelope(time_seconds - toe_delay, 0.012f, 0.04f);
-		// Sparse louder grains give crunch, steady noise gives hiss
-		float grain_burst = random_source.next_unit_float() < 0.02f ? random_source.next_range(-3.0f, 3.0f) : 0.0f;
-		// Two passes through filter, steeper roll off keeps sand soft instead of hissy
-		samples[sample_index] = grain_filter_second.low_pass(grain_filter.low_pass(random_source.next_range(-1.0f, 1.0f) + grain_burst)) * envelope;
-	}
-}
-
-// Snow: many tiny cracks packed into a short crunch over a dull thump
-void build_snow(std::vector<float> &samples, SeededRandom &random_source)
-{
-	samples.assign(seconds_to_samples(0.32f), 0.0f);
-	int crack_count = 40 + static_cast<int>(random_source.next_unit_float() * 40.0f);
-	OnePoleFilter bright_filter, top_filter;
-	bright_filter.set_cutoff(1500.0f);
-	top_filter.set_cutoff(6500.0f);
-	for (int crack_index = 0; crack_index < crack_count; ++crack_index) {
-		// Cracks bunch near start and thin out, like snow packing down
-		float crack_time = 0.2f * std::pow(random_source.next_unit_float(), 1.6f);
-		float crack_amplitude = random_source.next_range(0.2f, 1.0f) * (1.0f - crack_time * 3.5f);
-		int crack_start = seconds_to_samples(crack_time);
-		for (int offset = 0; offset < seconds_to_samples(0.004f) && crack_start + offset < static_cast<int>(samples.size()); ++offset) {
-			float time_seconds = static_cast<float>(offset) / footstep_sample_rate;
-			samples[crack_start + offset] += crack_amplitude * random_source.next_range(-1.0f, 1.0f) * std::exp(-time_seconds / 0.0008f);
-		}
-	}
-	// Band between 1.5 and 6.5 kHz is where packed snow squeaks, rest is cut so it never hisses
-	for (float &sample_value : samples) sample_value = top_filter.low_pass(bright_filter.high_pass(sample_value) + 0.25f * sample_value);
-	OnePoleFilter second_top_filter;
-	second_top_filter.set_cutoff(4500.0f);
-	for (float &sample_value : samples) sample_value = second_top_filter.low_pass(sample_value);
-	// Dull thump added after filtering, so band filter does not thin it out
-	add_sine_blip(samples, 0.0f, 85.0f, 60.0f, 0.03f, 0.12f);
-}
-
-// Flowers and grass: airy rustle of stems brushing legs, with a soft footfall under it
-void build_flowers(std::vector<float> &samples, SeededRandom &random_source)
-{
-	samples.assign(seconds_to_samples(0.4f), 0.0f);
-	add_sine_blip(samples, 0.0f, 70.0f, 55.0f, 0.04f, 0.25f);
-	OnePoleFilter hiss_filter, flutter_filter, soft_top_filter;
-	hiss_filter.set_cutoff(1800.0f);
-	soft_top_filter.set_cutoff(5000.0f);
-	flutter_filter.set_cutoff(30.0f);
-	for (int sample_index = 0; sample_index < static_cast<int>(samples.size()); ++sample_index) {
-		float time_seconds = static_cast<float>(sample_index) / footstep_sample_rate;
-		// Slowly wandering loudness, leaves touch at uneven moments
-		float flutter = 0.5f + 4.0f * std::fabs(flutter_filter.low_pass(random_source.next_range(-1.0f, 1.0f)));
-		float envelope = attack_decay_envelope(time_seconds, 0.04f, 0.09f);
-		samples[sample_index] += soft_top_filter.low_pass(hiss_filter.high_pass(random_source.next_range(-1.0f, 1.0f))) * envelope * flutter * 0.5f;
-	}
-}
-
-// Stone stairs: hard heel tap, then two fading echoes off stairwell walls
-void build_stone(std::vector<float> &samples, SeededRandom &random_source)
-{
-	samples.assign(seconds_to_samples(0.6f), 0.0f);
-	OnePoleFilter tap_filter;
-	tap_filter.set_cutoff(random_source.next_range(2500.0f, 3500.0f));
-	std::vector<float> dry_tap(seconds_to_samples(0.05f), 0.0f);
-	for (int sample_index = 0; sample_index < static_cast<int>(dry_tap.size()); ++sample_index) {
-		float time_seconds = static_cast<float>(sample_index) / footstep_sample_rate;
-		dry_tap[sample_index] = tap_filter.low_pass(random_source.next_range(-1.0f, 1.0f)) * attack_decay_envelope(time_seconds, 0.001f, 0.008f);
-	}
-	add_sine_blip(samples, 0.0f, 180.0f, 140.0f, 0.012f, 0.3f);
-	// Echo delays near 90 ms and 190 ms, like walls a few metres away
-	float first_delay = random_source.next_range(0.08f, 0.1f);
-	const float echo_delays[3] = { 0.0f, first_delay, first_delay * 2.1f };
-	const float echo_gains[3] = { 1.0f, 0.32f, 0.12f };
-	for (int echo_index = 0; echo_index < 3; ++echo_index) {
-		int echo_start = seconds_to_samples(echo_delays[echo_index]);
-		for (int sample_index = 0; sample_index < static_cast<int>(dry_tap.size()) && echo_start + sample_index < static_cast<int>(samples.size()); ++sample_index) {
-			samples[echo_start + sample_index] += dry_tap[sample_index] * echo_gains[echo_index];
-		}
-	}
-}
-
-// Wading water: splash whose brightness falls as spray settles, then bubbles rising in pitch
-void build_water(std::vector<float> &samples, SeededRandom &random_source)
-{
-	float length_seconds = 0.5f;
-	samples.assign(seconds_to_samples(length_seconds), 0.0f);
-	OnePoleFilter splash_filter;
-	float splash_decay = 0.07f;
-	for (int sample_index = 0; sample_index < static_cast<int>(samples.size()); ++sample_index) {
-		float time_seconds = static_cast<float>(sample_index) / footstep_sample_rate;
-		splash_filter.set_cutoff(600.0f + 3800.0f * std::exp(-time_seconds / 0.08f));
-		samples[sample_index] = splash_filter.low_pass(random_source.next_range(-1.0f, 1.0f)) * attack_decay_envelope(time_seconds, 0.02f, splash_decay);
-	}
-	int bubble_count = 4 + static_cast<int>(random_source.next_unit_float() * 4.0f);
-	for (int bubble_index = 0; bubble_index < bubble_count; ++bubble_index) {
-		float bubble_hertz = random_source.next_range(350.0f, 1100.0f);
-		add_sine_blip(samples, random_source.next_range(0.02f, length_seconds * 0.55f), bubble_hertz, bubble_hertz * 1.8f, random_source.next_range(0.012f, 0.03f), random_source.next_range(0.15f, 0.35f));
-	}
-}
-
-}
-
-std::vector<float> synthesise_footstep(FootstepSurface surface, uint32_t variation_seed)
-{
-	SeededRandom random_source(hash_unsigned_32(variation_seed * 2654435761U + static_cast<uint32_t>(surface) * 97U + 1U));
-	std::vector<float> samples;
-	float target_peak = 0.5f;
 	switch (surface) {
-	case FootstepSurface::wooden_floor: build_wooden_floor(samples, random_source); target_peak = 0.45f; break;
-	case FootstepSurface::sand: build_sand(samples, random_source); target_peak = 0.4f; break;
-	case FootstepSurface::snow: build_snow(samples, random_source); target_peak = 0.45f; break;
-	case FootstepSurface::flowers: build_flowers(samples, random_source); target_peak = 0.3f; break;
-	case FootstepSurface::shin_deep_water: build_water(samples, random_source); target_peak = 0.5f; break;
-	// Silent surface keeps an empty sound, nothing plays
-	case FootstepSurface::silent: return samples;
-	case FootstepSurface::stone: build_stone(samples, random_source); target_peak = 0.5f; break;
+	case FootstepSurface::wooden_floor: return 0.45f;
+	case FootstepSurface::sand: return 0.4f;
+	case FootstepSurface::snow: return 0.45f;
+	case FootstepSurface::flowers: return 0.3f;
+	case FootstepSurface::shin_deep_water: return 0.5f;
+	case FootstepSurface::stone: return 0.5f;
+	case FootstepSurface::silent: break;
 	}
-	// Each sound scaled to its own peak so surfaces sit at sensible loudness next to each other
-	float largest_magnitude = 0.0f;
-	for (float sample_value : samples) largest_magnitude = std::max(largest_magnitude, std::fabs(sample_value));
-	if (largest_magnitude > 0.0f) {
-		for (float &sample_value : samples) sample_value *= target_peak / largest_magnitude;
+	return 0.5f;
+}
+
+// Reads one sound file in any format miniaudio decodes, as mono floats at game rate
+bool load_sound_file(const std::string &relative_path, std::vector<float> &samples)
+{
+	if (!resource_exists(relative_path)) return false;
+	ma_decoder_config decoder_config = ma_decoder_config_init(ma_format_f32, 1, footstep_sample_rate);
+	ma_uint64 frame_count = 0;
+	void *decoded_frames = nullptr;
+	if (ma_decode_file(resolve_resource_path(relative_path).c_str(), &decoder_config, &frame_count, &decoded_frames) != MA_SUCCESS) {
+		std::cerr << "Could not read " << relative_path << std::endl;
+		return false;
 	}
-	// Short fade at end so a cut tail never clicks
-	int fade_length = std::min(static_cast<int>(samples.size()), seconds_to_samples(0.01f));
-	for (int offset = 0; offset < fade_length; ++offset) {
-		samples[samples.size() - 1 - offset] *= static_cast<float>(offset) / fade_length;
+	const float *decoded_samples = static_cast<const float *>(decoded_frames);
+	samples.assign(decoded_samples, decoded_samples + frame_count);
+	ma_free(decoded_frames, nullptr);
+	return !samples.empty();
+}
+
+}
+
+const char *footstep_surface_name(FootstepSurface surface)
+{
+	switch (surface) {
+	case FootstepSurface::wooden_floor: return "wood";
+	case FootstepSurface::sand: return "sand";
+	case FootstepSurface::snow: return "snow";
+	case FootstepSurface::flowers: return "flowers";
+	case FootstepSurface::shin_deep_water: return "water";
+	case FootstepSurface::stone: return "stone";
+	case FootstepSurface::silent: break;
 	}
-	return samples;
+	return "";
+}
+
+std::vector<std::vector<float>> load_footstep_sounds(FootstepSurface surface)
+{
+	std::vector<std::vector<float>> sounds;
+	std::string surface_name = footstep_surface_name(surface);
+	if (surface_name.empty()) return sounds;
+	for (int variation_number = 1; ; ++variation_number) {
+		std::vector<float> samples;
+		if (!load_sound_file("sounds/" + surface_name + "_" + std::to_string(variation_number) + ".wav", samples)) break;
+		float largest_magnitude = 0.0f;
+		for (float sample_value : samples) largest_magnitude = std::max(largest_magnitude, std::fabs(sample_value));
+		if (largest_magnitude > 0.0f) {
+			float peak_scale = target_peak_for(surface) / largest_magnitude;
+			for (float &sample_value : samples) sample_value *= peak_scale;
+		}
+		// Short fade at end so a cut tail never clicks
+		int fade_length = std::min(static_cast<int>(samples.size()), static_cast<int>(0.01f * footstep_sample_rate));
+		for (int offset = 0; offset < fade_length; ++offset) {
+			samples[samples.size() - 1 - offset] *= static_cast<float>(offset) / fade_length;
+		}
+		sounds.push_back(std::move(samples));
+	}
+	if (sounds.empty()) std::cerr << "No sounds/" << surface_name << "_1.wav, so that ground stays silent" << std::endl;
+	return sounds;
 }

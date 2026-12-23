@@ -655,23 +655,25 @@ void test_footstep_sounds()
 	std::vector<FootstepSurface> all_surfaces = { FootstepSurface::wooden_floor, FootstepSurface::sand, FootstepSurface::snow,
 		FootstepSurface::flowers, FootstepSurface::shin_deep_water, FootstepSurface::stone };
 	for (FootstepSurface surface : all_surfaces) {
-		std::vector<float> samples = synthesise_footstep(surface, 3U);
-		std::string surface_label = "surface " + std::to_string(static_cast<int>(surface));
-		bool all_finite_and_bounded = true;
-		float energy_sum = 0.0f;
-		for (float sample_value : samples) {
-			all_finite_and_bounded = all_finite_and_bounded && std::isfinite(sample_value) && std::fabs(sample_value) <= 1.0f;
-			energy_sum += sample_value * sample_value;
+		std::vector<std::vector<float>> sounds = load_footstep_sounds(surface);
+		std::string surface_label = std::string("surface ") + footstep_surface_name(surface);
+		check(!sounds.empty(), surface_label + " has sound files");
+		for (const std::vector<float> &samples : sounds) {
+			bool all_finite_and_bounded = true;
+			float energy_sum = 0.0f;
+			for (float sample_value : samples) {
+				all_finite_and_bounded = all_finite_and_bounded && std::isfinite(sample_value) && std::fabs(sample_value) <= 1.0f;
+				energy_sum += sample_value * sample_value;
+			}
+			check(samples.size() > static_cast<size_t>(footstep_sample_rate / 10) && samples.size() < static_cast<size_t>(footstep_sample_rate), surface_label + " step lasts between 0.1 s and 1 s");
+			check(all_finite_and_bounded, surface_label + " samples are finite and never clip");
+			check(energy_sum > 1.0f, surface_label + " step is not silent");
+			// Ends near zero so cutting it off makes no click
+			check(std::fabs(samples.back()) < 1e-3f, surface_label + " fades out at end");
 		}
-		check(samples.size() > static_cast<size_t>(footstep_sample_rate / 10) && samples.size() < static_cast<size_t>(footstep_sample_rate), surface_label + " step lasts between 0.1 s and 1 s");
-		check(all_finite_and_bounded, surface_label + " samples are finite and never clip");
-		check(energy_sum > 1.0f, surface_label + " step is not silent");
-		// Ends near zero so cutting it off makes no click
-		check(std::fabs(samples.back()) < 1e-3f, surface_label + " fades out at end");
-		check(synthesise_footstep(surface, 3U) == samples, surface_label + " same seed gives same sound");
-		check(synthesise_footstep(surface, 4U) != samples, surface_label + " new seed gives a different step");
+		check(sounds.size() < 2 || sounds[0] != sounds[1], surface_label + " variations differ");
 	}
-	check(synthesise_footstep(FootstepSurface::silent, 3U).empty(), "silent surface makes no sound");
+	check(load_footstep_sounds(FootstepSurface::silent).empty(), "silent surface has no sound");
 	std::vector<WorldDefinition> world_sequence = build_world_sequence();
 	check(world_sequence.back().footstep_surface == FootstepSurface::silent, "mirror world has no footsteps");
 	check(world_sequence[0].footstep_surface == FootstepSurface::wooden_floor && world_sequence[4].footstep_surface == FootstepSurface::shin_deep_water,

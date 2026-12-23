@@ -26,9 +26,7 @@ bool FootstepPlayer::initialise()
 {
 	for (FootstepSurface surface : { FootstepSurface::wooden_floor, FootstepSurface::sand, FootstepSurface::snow,
 			FootstepSurface::flowers, FootstepSurface::shin_deep_water, FootstepSurface::stone }) {
-		for (int variation_index = 0; variation_index < variations_per_surface; ++variation_index) {
-			sound_bank[surface].push_back(synthesise_footstep(surface, static_cast<uint32_t>(variation_index)));
-		}
+		sound_bank[surface] = load_footstep_sounds(surface);
 	}
 
 	ma_device_config device_config = ma_device_config_init(ma_device_type_playback);

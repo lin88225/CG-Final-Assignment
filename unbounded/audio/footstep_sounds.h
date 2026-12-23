@@ -9,8 +9,12 @@ enum class FootstepSurface { wooden_floor, sand, snow, flowers, shin_deep_water,
 
 const int footstep_sample_rate = 48000;
 
-// Builds one footstep as mono samples in [-1, 1], seed picks a variation so steps never repeat exactly
-// All sounds are made here from noise and sine waves, so project ships no audio files
-std::vector<float> synthesise_footstep(FootstepSurface surface, uint32_t variation_seed);
+// Word used in sound file names, such as wood for sounds/wood_1.wav, empty for silent
+const char *footstep_surface_name(FootstepSurface surface);
+
+// Loads sounds/<name>_1.wav, sounds/<name>_2.wav and so on until a number is missing
+// Each comes back as mono samples in [-1, 1] at footstep_sample_rate, scaled to a set loudness with a short fade at the end
+// A surface with no files gives an empty list and stays silent
+std::vector<std::vector<float>> load_footstep_sounds(FootstepSurface surface);
 
 #endif

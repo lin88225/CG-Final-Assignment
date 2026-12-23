@@ -1,5 +1,4 @@
-/* miniaudio compiled once here, playback device only, decoders and engine left out to keep build small */
-#define MA_NO_DECODING
+/* miniaudio compiled once here, playback device and file decoders, engine left out to keep build small */
 #define MA_NO_ENCODING
 #define MA_NO_GENERATION
 #define MA_NO_RESOURCE_MANAGER

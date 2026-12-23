@@ -96,6 +96,7 @@ add_executable(unbounded_tests
 	unbounded/character/gltf_implementation.cpp
 	unbounded/character/idle_fidget.cpp
 	unbounded/audio/footstep_sounds.cpp
+	unbounded/audio/miniaudio_implementation.c
 )
 target_link_libraries(unbounded_tests
 	${OPENGL_LIBRARY}
@@ -112,4 +113,5 @@ set_tests_properties(render_self_test PROPERTIES TIMEOUT 600)
 if(APPLE)
 	target_compile_definitions(tracing_unbounded PRIVATE GL_SILENCE_DEPRECATION)
 	target_link_libraries(tracing_unbounded "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox")
+	target_link_libraries(unbounded_tests "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox")
 endif()
