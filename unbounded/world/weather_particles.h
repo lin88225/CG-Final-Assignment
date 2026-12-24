@@ -40,7 +40,8 @@ inline std::vector<WeatherParticle> compute_weather_particles(int particle_style
 		if (particle_style == 2) { fall_speed = 1.1f; quad_half_size = glm::vec2(0.035f, 0.035f); sway = glm::vec3(std::sin(time_seconds * 0.7f + random_base.x * 30.0f) * 0.7f, 0.0f, std::cos(time_seconds * 0.5f + random_base.z * 30.0f)); }
 		if (particle_style == 3) { fall_speed = 0.8f; quad_half_size = glm::vec2(0.05f, 0.03f); drift = wind_direction * 1.2f; sway = glm::vec3(std::sin(time_seconds + random_base.y * 20.0f) * 0.6f, 0.0f, 0.0f); }
 		if (particle_style == 4) { fall_speed = 0.05f; quad_half_size = glm::vec2(0.015f, 0.015f); sway = glm::vec3(std::sin(time_seconds * 0.3f + random_base.x * 40.0f), std::cos(time_seconds * 0.4f + random_base.y * 30.0f) * 0.75f, 0.0f); }
-		fall_speed *= 0.75f + 0.5f * random_base.y;
+		// Own random number for speed, sharing the height one made flakes bunch into layers as time passed
+		fall_speed *= 0.75f + 0.5f * particle_hash_unit(id_value * 7U + 13U);
 		if (particle_style == 2) {
 			float size_random = particle_hash_unit(id_value * 5U + 11U);
 			quad_half_size *= 0.8f + 3.2f * size_random * size_random * size_random;

@@ -36,7 +36,8 @@ void main()
 	if (particle_style == 2) { fall_speed = 1.1; quad_half_size = vec2(0.035, 0.035); sway = vec3(sin(time_seconds * 0.7 + random_base.x * 30.0) * 0.7, 0.0, cos(time_seconds * 0.5 + random_base.z * 30.0)); }
 	if (particle_style == 3) { fall_speed = 0.8; quad_half_size = vec2(0.05, 0.03); drift = wind_direction * 1.2; sway = vec3(sin(time_seconds + random_base.y * 20.0) * 0.6, 0.0, 0.0); }
 	if (particle_style == 4) { fall_speed = 0.05; quad_half_size = vec2(0.015, 0.015); sway = vec3(sin(time_seconds * 0.3 + random_base.x * 40.0), cos(time_seconds * 0.4 + random_base.y * 30.0) * 0.75, 0.0); }
-	fall_speed *= 0.75 + 0.5 * random_base.y;
+	// Own random number for speed, sharing the height one made flakes bunch into layers as time passed
+	fall_speed *= 0.75 + 0.5 * hash_to_unit(particle_id * 7u + 13u);
 	// Flakes come in many sizes, most small and a few big, like soft crosses seen at different distances
 	if (particle_style == 2) {
 		float size_random = hash_to_unit(particle_id * 5u + 11u);

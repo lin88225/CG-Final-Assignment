@@ -10,6 +10,7 @@
 #include <raytrace/cpu_ray_tracer.h>
 #include <world/door_portal.h>
 #include <world/trace_trail.h>
+#include <world/weather_particles.h>
 #include <world/world_definitions.h>
 #include <world/procedural_meshes.h>
 #include <world/static_mesh_loader.h>
@@ -682,6 +683,27 @@ void test_footstep_sounds()
 
 }
 
+// Falling flakes must fill the whole box height at any time, not bunch into thin layers as the game runs
+static int fewest_filled_height_bands(int particle_style, int particle_count)
+{
+	const int band_count = 18;
+	int fewest_filled = band_count;
+	for (float time_seconds : { 0.0f, 10.0f, 20.0f, 33.0f, 47.0f, 90.0f }) {
+		std::set<int> filled_bands;
+		for (const WeatherParticle &particle : compute_weather_particles(particle_style, particle_count, glm::vec3(0.0f), time_seconds, glm::vec3(1.0f, 0.0f, 0.0f))) {
+			filled_bands.insert(std::clamp(static_cast<int>(particle.centre.y + 9.0f), 0, band_count - 1));
+		}
+		fewest_filled = std::min(fewest_filled, static_cast<int>(filled_bands.size()));
+	}
+	return fewest_filled;
+}
+
+void test_weather_particles_stay_spread_out()
+{
+	check(fewest_filled_height_bands(2, 2000) >= 17, "snow fills the box height at every time");
+	check(fewest_filled_height_bands(1, 2000) >= 17, "rain fills the box height at every time");
+}
+
 int main()
 {
 	run_test("hash and noise are deterministic and smooth", test_hash_noise);
@@ -698,6 +720,7 @@ int main()
 	run_test("idle fidgets", test_idle_fidgets);
 	run_test("world sequence data", test_world_sequence);
 	run_test("footstep sounds", test_footstep_sounds);
+	run_test("weather particles stay spread out", test_weather_particles_stay_spread_out);
 	std::cout << passed_check_count << " checks passed, " << failed_check_count << " failed" << std::endl;
 	return failed_check_count;
 }
